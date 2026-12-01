@@ -10,3 +10,7 @@ Single-file HTML/JS on GitHub Pages, with Supabase for auth and data.
    The anon key is safe to publish because every table has row-level security.
 4. In Supabase **Auth → URL Configuration**, add your GitHub Pages URL as a redirect URL.
 5. Enable GitHub Pages: Settings → Pages → Deploy from branch → `main` / root.
+
+run once done testing
+delete from public.focus_sessions;
+delete from public.tasks;
