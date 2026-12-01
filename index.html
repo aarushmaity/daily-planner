@@ -29,6 +29,8 @@
     .focus-form label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted); gap: .2rem; }
     .focus-form label.inline { flex-direction: row; align-items: center; gap: .4rem; }
     .focus-form input[type=number] { width: 5.5rem; }
+    .focus-form label.wide { width: 100%; }
+    .focus-form textarea { font: inherit; padding: .45rem .7rem; width: 100%; box-sizing: border-box; resize: vertical; }
     .focus-btns { display: flex; gap: .5rem; justify-content: center; width: 100%; }
     .focus-btns button { border-radius: 20px; border: 1px solid #d1d5db; background: transparent; cursor: pointer; padding: .4rem 1.1rem; }
     .focus-btns button.primary { background: #378ADD; border-color: #378ADD; color: #fff; }
@@ -60,22 +62,29 @@
     /* calendar strip */
     .cal-strip { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 1rem; }
     .cal-strip button { border: 1px solid #d1d5db; background: transparent; border-radius: 8px; cursor: pointer; font-size: .85rem; }
+    #cheat { margin: 0 0 .5rem; }
+    #cheat summary { cursor: pointer; }
+    .cheat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .4rem 1.5rem; margin-top: .6rem; color: #374151; font-size: .82rem; }
+    .cheat-grid h4 { margin: .3rem 0 .2rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+    .cheat-grid code { background: #f3f4f6; border-radius: 4px; padding: 0 .3rem; }
+    .cheat-grid div { line-height: 1.7; }
     .cal-strip button.linkish { border: none; color: var(--muted); font-size: .75rem; margin-left: auto; text-decoration: underline; }
   </style>
 </head>
 <body>
-<header><h1>Planner</h1><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
+<header><h1>Planner</h1><button id="reflectbtn" hidden>Reflect</button><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
 <div id="auth"></div>
 
 <main id="app" hidden>
   <section id="calendar"></section>
+  <section id="reflect"></section>
   <section id="stats"></section>
   <section id="focus"></section>
   <form id="qaform" autocomplete="off">
     <input id="qa" placeholder="hw 12.3 #calc x15 ~45m fri !" aria-label="Quick add">
   </form>
   <div id="chips"></div>
-  <p class="hint">#course · @type · ~45m · x15 problems · ! must / ? could · fri, tomorrow 4pm, dec 5 · Enter to add</p>
+  <details id="cheat" class="hint"><summary>#course · @type · ~45m · x15 problems · ! must / ? could · fri, tomorrow 4pm · <u>show all</u></summary><div id="cheatbody"></div></details>
   <div id="list"></div>
 </main>
 
@@ -84,10 +93,11 @@
 <script type="module">
   import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   import * as chrono from 'https://esm.sh/chrono-node@2';
-  import { parseQuickAdd } from './parse.js';
-  import { createFocus } from './focus.js';
-  import { createStats } from './stats.js';
-  import { createCalendar } from './calendar.js';
+  import { parseQuickAdd, TYPES, TYPE_ALIASES } from './js/parse.js';
+  import { createFocus } from './js/focus.js';
+  import { createStats } from './js/stats.js';
+  import { createCalendar } from './js/calendar.js';
+  import { createReflect } from './js/reflect.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
@@ -99,6 +109,7 @@
   let courses = [];
   let tasks = [];
   const stats = createStats({ sb, esc, showError });
+  const reflect = createReflect({ sb, esc, toast, showError });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, showError, toast });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); } });
   const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
@@ -109,6 +120,7 @@
     $('#app').hidden = true;
     $('#signout').hidden = true;
     $('#statsbtn').hidden = true;
+    $('#reflectbtn').hidden = true;
     $('#auth').innerHTML = `
         <form id="signin">
           <input id="email" type="email" placeholder="you@gmail.com" required>
@@ -130,9 +142,11 @@
     $('#app').hidden = false;
     $('#signout').hidden = false;
     $('#statsbtn').hidden = false;
+    $('#reflectbtn').hidden = false;
     const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');
     if (error) return showError(error);
     courses = data;
+    renderCheat();
     await loadTasks();
     await focus.restore();
     calendar.refresh();
@@ -140,6 +154,7 @@
   }
 
   $('#signout').onclick = () => sb.auth.signOut();
+  $('#reflectbtn').onclick = () => reflect.toggle();
   $('#statsbtn').onclick = async () => { $('#statsbtn').textContent = (await stats.toggle()) ? 'Hide stats' : 'Stats'; };
   sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
 
@@ -174,6 +189,26 @@
     $('#chips').innerHTML = chips.map((c) => (c.startsWith('<') ? c : `<span class="chip">${esc(c)}</span>`)).join('');
   }
   $('#qa').addEventListener('input', renderChips);
+
+  // quick-add reference, built from your courses and the parser's own lists so it never goes stale
+  function renderCheat() {
+    const c = (s) => `<code>${esc(s)}</code>`;
+    const aliasesFor = (t) => Object.entries(TYPE_ALIASES).filter(([, v]) => v === t).map(([k]) => c('@' + k));
+    $('#cheatbody').innerHTML = `<div class="cheat-grid">
+        <div><h4>Courses</h4>${courses.map((k) =>
+            `${[...k.aliases, k.name.toLowerCase().replace(/\s+/g, '')].filter((v, i, a) => a.indexOf(v) === i).map((a) => c('#' + a)).join(' ')} ${esc(k.name)}`).join('<br>')}</div>
+        <div><h4>Type (optional)</h4>${TYPES.map((t) => `${[c('@' + t), ...aliasesFor(t)].join(' ')}`).join('<br>')}
+          <br><span>No @type: classes → hw, SEWA → admin, apps → application, planner → project</span></div>
+        <div><h4>Everything else</h4>
+          ${c('~45m')} ${c('~1h')} ${c('~1h30m')} estimate<br>
+          ${c('x15')} 15 problems / pages<br>
+          ${c('!')} must (bold) · ${c('?')} could · default should<br>
+          ${c('fri')} ${c('tomorrow 4pm')} ${c('dec 5')} due date<br>
+          no time given → due 11:59 PM<br>
+          ${c('next wed')} = next week's; ${c('wed')} = this week's<br>
+          <br>e.g. ${c('hw 14.8 #calc x12 ~40m wed !')}</div>
+      </div>`;
+  }
 
   $('#qaform').onsubmit = async (e) => {
     e.preventDefault();
@@ -213,7 +248,7 @@
   // ---------- task list ----------
   async function loadTasks() {
     const { data, error } = await sb.from('tasks')
-            .select('id, title, course_id, due_at, importance, estimate_min, units, type, status, courses(name)')
+            .select('id, title, course_id, due_at, importance, estimate_min, estimate_source, units, type, status, courses(name)')
             .not('status', 'in', '(done,dropped)');
     if (error) return showError(error);
     tasks = data.sort((a, b) =>

@@ -5,6 +5,7 @@
 const MODES = { '25/5': [25, 5], '50/10': [50, 10], flex: null };
 const CIRC = 2 * Math.PI * 80;
 const LS_KEY = 'planner.focus.v1';
+const MODE_KEY = 'planner.focus.mode';
 
 /* ── chime (from the college planner) ── */
 function playChime(isBreakEnd = false) {
@@ -45,25 +46,31 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
     /* ── step 1: before starting ── */
     function openSetup(task) {
         if (s) { toast('Finish or discard the current session first.'); return; }
+        // carry over your own estimate from quick-add (~45m); it was a blind guess, so it doesn't anchor you
+        const gut = task.estimate_source === 'manual' && task.estimate_min ? task.estimate_min : '';
+        let lastMode = '25/5';
+        try { lastMode = localStorage.getItem(MODE_KEY) || lastMode; } catch (e) {}
+        const opt = (v, label) => `<option value="${v}"${v === lastMode ? ' selected' : ''}>${label}</option>`;
         root.innerHTML = `
       <div class="focus-card">
         <div class="focus-title">${esc(task.title)}</div>
         <form id="fsetup" class="focus-form">
-          <label>Your guess (min) <input id="f-gut" type="number" min="1" max="600" placeholder="e.g. 40" required></label>
+          <label>Your guess (min) <input id="f-gut" type="number" min="1" max="600" placeholder="e.g. 40" value="${gut}" required></label>
           <label>Understanding <select id="f-und"><option value="">–</option>${[1, 2, 3, 4, 5].map((n) => `<option>${n}</option>`).join('')}</select></label>
           <label>Problems <input id="f-units" type="number" min="0" value="${task.units ?? ''}"></label>
-          <label>Mode <select id="f-mode"><option>25/5</option><option>50/10</option><option value="flex">Flex</option></select></label>
+          <label>Mode <select id="f-mode">${opt('25/5', '25/5')}${opt('50/10', '50/10')}${opt('flex', 'Flex')}</select></label>
           <div class="focus-btns"><button type="button" id="f-cancel">Cancel</button><button class="primary">Start</button></div>
         </form>
         <p class="hint">Guess before you start. The app will learn how far off your guesses run.</p>
       </div>`;
-        root.querySelector('#f-gut').focus();
+        root.querySelector(gut ? '#f-und' : '#f-gut').focus();
         root.querySelector('#f-cancel').onclick = () => (root.innerHTML = '');
         root.querySelector('#fsetup').onsubmit = (e) => { e.preventDefault(); start(task); };
     }
 
     async function start(task) {
         const mode = root.querySelector('#f-mode').value;
+        try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
         const row = {
             task_id: task.id,
             course_id: task.course_id ?? null,
@@ -196,6 +203,7 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
           <label>Problems done <input id="f-done" type="number" min="0" value="${s.unitsPlanned ?? ''}"></label>
           <label>Worth it? <select id="f-worth"><option value="needed">Needed</option><option value="partly">Partly</option><option value="not_needed">Didn't need</option></select></label>
           <label class="inline"><input id="f-taskdone" type="checkbox" checked> Mark task done</label>
+          <label class="wide">Notes <textarea id="f-notes" rows="3" placeholder="What slowed you down, what to remember next time…"></textarea></label>
           <div class="focus-btns"><button type="button" id="f-back">Back</button><button class="primary">Save</button></div>
         </form>
       </div>`;
@@ -214,6 +222,7 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
                 outcome: outcome.value,
                 units_done: doneVal === '' ? null : parseInt(doneVal, 10),
                 worth_it: root.querySelector('#f-worth').value,
+                notes: root.querySelector('#f-notes').value.trim() || null,
             }).eq('id', s.id);
             if (error) return showError(error);
             if (root.querySelector('#f-taskdone').checked) {

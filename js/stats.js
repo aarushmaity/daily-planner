@@ -32,14 +32,14 @@ export function summarize(sessions, since) {
 
 export function toCSV(sessions) {
     const cols = ['date', 'start_time', 'course', 'task_type', 'task', 'problems_planned', 'understanding_before',
-        'guess_min', 'actual_min', 'actual_over_guess', 'problems_done', 'outcome', 'worth_it', 'mode'];
+        'guess_min', 'actual_min', 'actual_over_guess', 'problems_done', 'outcome', 'worth_it', 'mode', 'notes'];
     const q = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
     const lines = sessions.filter((r) => r.ended_at).map((r) => {
         const d = new Date(r.started_at);
         const ratio = r.gut_estimate_min > 0 && r.actual_min > 0 ? (r.actual_min / r.gut_estimate_min).toFixed(2) : '';
         return [d.toLocaleDateString('en-CA'), d.toTimeString().slice(0, 5), r.courses?.name, r.task_type, r.tasks?.title,
             r.units_planned, r.understanding_before, r.gut_estimate_min, r.actual_min, ratio, r.units_done,
-            r.outcome, r.worth_it, r.mode].map(q).join(',');
+            r.outcome, r.worth_it, r.mode, r.notes].map(q).join(',');
     });
     return [cols.join(','), ...lines].join('\n');
 }
@@ -53,7 +53,7 @@ export function createStats({ sb, esc, showError }) {
 
     async function load() {
         const { data, error } = await sb.from('focus_sessions')
-            .select('started_at, ended_at, actual_min, gut_estimate_min, units_planned, units_done, understanding_before, outcome, worth_it, mode, task_type, courses(name), tasks(title)')
+            .select('started_at, ended_at, actual_min, gut_estimate_min, units_planned, units_done, understanding_before, outcome, worth_it, mode, notes, task_type, courses(name), tasks(title)')
             .not('ended_at', 'is', null).order('started_at');
         if (error) return showError(error);
         sessions = data;

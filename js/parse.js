@@ -9,7 +9,7 @@
 // Example: "hw 12.3 #calc x15 ~45m fri !"
 
 export const TYPES = ['hw', 'lab', 'reading', 'test', 'project', 'research', 'application', 'personal', 'admin'];
-const TYPE_ALIASES = { homework: 'hw', read: 'reading', exam: 'test', quiz: 'test', app: 'application', essay: 'application' };
+export const TYPE_ALIASES = { homework: 'hw', read: 'reading', exam: 'test', quiz: 'test', app: 'application', essay: 'application' };
 
 export function parseQuickAdd(input, courses, chrono, now = new Date()) {
   const out = {
@@ -22,8 +22,8 @@ export function parseQuickAdd(input, courses, chrono, now = new Date()) {
   text = text.replace(/\s#([\w-]+)(?=\s)/g, (m, tag) => {
     const t = tag.toLowerCase();
     const c = courses.find((c) =>
-      (c.aliases || []).some((a) => a.toLowerCase() === t) ||
-      c.name.toLowerCase().replace(/\s+/g, '') === t);
+        (c.aliases || []).some((a) => a.toLowerCase() === t) ||
+        c.name.toLowerCase().replace(/\s+/g, '') === t);
     if (c && !out.course) { out.course = c; return ' '; }
     if (!c) out.unknownTag = tag;
     return m;
