@@ -10,5 +10,6 @@ from me, (values
   ('Financial Management', array['fin','finmgmt'],  'school'),
   ('College apps',         array['apps','essay'],   'apps'),
   ('Planner build',        array['planner'],        'projects')
+  ('SEWA',                 array['sewa'],           'service')
 ) as c(name, aliases, area)
 on conflict (user_id, name) do nothing;
