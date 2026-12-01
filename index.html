@@ -43,14 +43,33 @@
     .timer-ring-fill.break-mode { stroke: #1D9E75; }
     .start { border: 1px solid #d1d5db; background: transparent; border-radius: 999px; padding: .1rem .55rem; cursor: pointer; color: #378ADD; margin-left: auto; }
     li > div { flex: 1; }
-    header { display: flex; justify-content: space-between; align-items: baseline; }
+    header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+    header h1 { margin-right: auto; }
+    header button { border: 1px solid #d1d5db; background: transparent; border-radius: 8px; cursor: pointer; }
+    /* stats: stat cards from the college planner */
+    .stats-card { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; }
+    .stats-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .7rem; }
+    .stats-head button { border: 1px solid #d1d5db; background: transparent; border-radius: 8px; cursor: pointer; font-size: .8rem; }
+    .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: .8rem; }
+    .stat-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+    .stat-card .n { font-size: 24px; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .stat-card .l { font-size: 10px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+    .stats-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    .stats-table th { text-align: left; font-size: .75rem; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: .3rem .4rem; }
+    .stats-table td { padding: .35rem .4rem; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    /* calendar strip */
+    .cal-strip { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 1rem; }
+    .cal-strip button { border: 1px solid #d1d5db; background: transparent; border-radius: 8px; cursor: pointer; font-size: .85rem; }
+    .cal-strip button.linkish { border: none; color: var(--muted); font-size: .75rem; margin-left: auto; text-decoration: underline; }
   </style>
 </head>
 <body>
-<header><h1>Planner</h1><button id="signout" hidden>Sign out</button></header>
+<header><h1>Planner</h1><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
 <div id="auth"></div>
 
 <main id="app" hidden>
+  <section id="calendar"></section>
+  <section id="stats"></section>
   <section id="focus"></section>
   <form id="qaform" autocomplete="off">
     <input id="qa" placeholder="hw 12.3 #calc x15 ~45m fri !" aria-label="Quick add">
@@ -67,16 +86,21 @@
   import * as chrono from 'https://esm.sh/chrono-node@2';
   import { parseQuickAdd } from './parse.js';
   import { createFocus } from './focus.js';
+  import { createStats } from './stats.js';
+  import { createCalendar } from './calendar.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
+  const GOOGLE_CLIENT_ID = 'YOUR-CLIENT-ID.apps.googleusercontent.com';   // public; the secret lives only in Supabase
   const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   let courses = [];
   let tasks = [];
-  const focus = createFocus({ sb, esc, toast, showError, onChange: () => loadTasks() });
+  const stats = createStats({ sb, esc, showError });
+  const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, showError, toast });
+  const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); } });
   const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
   const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };
 
@@ -84,6 +108,7 @@
   function renderSignedOut() {
     $('#app').hidden = true;
     $('#signout').hidden = true;
+    $('#statsbtn').hidden = true;
     $('#auth').innerHTML = `
         <form id="signin">
           <input id="email" type="email" placeholder="you@gmail.com" required>
@@ -104,15 +129,18 @@
     $('#auth').innerHTML = '';
     $('#app').hidden = false;
     $('#signout').hidden = false;
+    $('#statsbtn').hidden = false;
     const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');
     if (error) return showError(error);
     courses = data;
     await loadTasks();
     await focus.restore();
+    calendar.refresh();
     $('#qa').focus();
   }
 
   $('#signout').onclick = () => sb.auth.signOut();
+  $('#statsbtn').onclick = async () => { $('#statsbtn').textContent = (await stats.toggle()) ? 'Hide stats' : 'Stats'; };
   sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
 
   // ---------- quick-add ----------
