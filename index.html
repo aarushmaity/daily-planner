@@ -20,209 +20,242 @@
     .meta { color: var(--muted); font-size: .85rem; }
     .must { font-weight: 600; }
     #toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: #111827; color: #fff;
-             padding: .6rem 1rem; border-radius: 8px; display: none; gap: 1rem; align-items: center; }
+      padding: .6rem 1rem; border-radius: 8px; display: none; gap: 1rem; align-items: center; }
     #toast button { background: none; border: 1px solid #6b7280; color: #fff; border-radius: 6px; padding: .2rem .6rem; cursor: pointer; }
+    /* focus timer: ring + colors from the college planner */
+    .focus-card { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; display: flex; flex-direction: column; align-items: center; gap: .8rem; }
+    .focus-title { font-weight: 600; text-align: center; }
+    .focus-form { display: flex; flex-wrap: wrap; gap: .6rem 1rem; justify-content: center; align-items: flex-end; }
+    .focus-form label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted); gap: .2rem; }
+    .focus-form label.inline { flex-direction: row; align-items: center; gap: .4rem; }
+    .focus-form input[type=number] { width: 5.5rem; }
+    .focus-btns { display: flex; gap: .5rem; justify-content: center; width: 100%; }
+    .focus-btns button { border-radius: 20px; border: 1px solid #d1d5db; background: transparent; cursor: pointer; padding: .4rem 1.1rem; }
+    .focus-btns button.primary { background: #378ADD; border-color: #378ADD; color: #fff; }
+    .focus-meta { color: var(--muted); font-size: .85rem; }
+    .timer-ring { position: relative; width: 180px; height: 180px; }
+    .timer-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; }
+    .timer-display { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+    .timer-display.break-mode, .timer-mode-label.break-mode { color: #1D9E75; }
+    .timer-mode-label { font-size: 10px; letter-spacing: 0.12em; color: var(--muted); }
+    .timer-ring-track { fill: none; stroke: rgba(26,23,20,0.08); stroke-width: 3; }
+    .timer-ring-fill { fill: none; stroke: #378ADD; stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+    .timer-ring-fill.break-mode { stroke: #1D9E75; }
+    .start { border: 1px solid #d1d5db; background: transparent; border-radius: 999px; padding: .1rem .55rem; cursor: pointer; color: #378ADD; margin-left: auto; }
+    li > div { flex: 1; }
     header { display: flex; justify-content: space-between; align-items: baseline; }
   </style>
 </head>
 <body>
-  <header><h1>Planner</h1><button id="signout" hidden>Sign out</button></header>
-  <div id="auth"></div>
+<header><h1>Planner</h1><button id="signout" hidden>Sign out</button></header>
+<div id="auth"></div>
 
-  <main id="app" hidden>
-    <form id="qaform" autocomplete="off">
-      <input id="qa" placeholder="hw 12.3 #calc x15 ~45m fri !" aria-label="Quick add">
-    </form>
-    <div id="chips"></div>
-    <p class="hint">#course · @type · ~45m · x15 problems · ! must / ? could · fri, tomorrow 4pm, dec 5 · Enter to add</p>
-    <div id="list"></div>
-  </main>
+<main id="app" hidden>
+  <section id="focus"></section>
+  <form id="qaform" autocomplete="off">
+    <input id="qa" placeholder="hw 12.3 #calc x15 ~45m fri !" aria-label="Quick add">
+  </form>
+  <div id="chips"></div>
+  <p class="hint">#course · @type · ~45m · x15 problems · ! must / ? could · fri, tomorrow 4pm, dec 5 · Enter to add</p>
+  <div id="list"></div>
+</main>
 
-  <div id="toast"><span id="toastmsg"></span><button id="undo">Undo</button></div>
+<div id="toast"><span id="toastmsg"></span><button id="undo">Undo</button></div>
 
-  <script type="module">
-    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-    import * as chrono from 'https://esm.sh/chrono-node@2';
-    import { parseQuickAdd } from './parse.js';
+<script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+  import * as chrono from 'https://esm.sh/chrono-node@2';
+  import { parseQuickAdd } from './parse.js';
+  import { createFocus } from './focus.js';
 
-    const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co/';
-    const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
-    const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    const $ = (s) => document.querySelector(s);
-    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
+  const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    let courses = [];
-    let tasks = [];
-    const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
-    const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };
+  let courses = [];
+  let tasks = [];
+  const focus = createFocus({ sb, esc, toast, showError, onChange: () => loadTasks() });
+  const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
+  const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };
 
-    // ---------- auth ----------
-    function renderSignedOut() {
-      $('#app').hidden = true;
-      $('#signout').hidden = true;
-      $('#auth').innerHTML = `
+  // ---------- auth ----------
+  function renderSignedOut() {
+    $('#app').hidden = true;
+    $('#signout').hidden = true;
+    $('#auth').innerHTML = `
         <form id="signin">
           <input id="email" type="email" placeholder="you@gmail.com" required>
           <button>Email me a sign-in link</button>
         </form>
         <p id="msg"></p>`;
-      $('#signin').onsubmit = async (e) => {
-        e.preventDefault();
-        const { error } = await sb.auth.signInWithOtp({
-          email: $('#email').value,
-          options: { emailRedirectTo: location.href.split('#')[0] },
-        });
-        $('#msg').textContent = error ? error.message : 'Check your email for the link.';
-      };
-    }
-
-    async function renderSignedIn() {
-      $('#auth').innerHTML = '';
-      $('#app').hidden = false;
-      $('#signout').hidden = false;
-      const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');
-      if (error) return showError(error);
-      courses = data;
-      await loadTasks();
-      $('#qa').focus();
-    }
-
-    $('#signout').onclick = () => sb.auth.signOut();
-    sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
-
-    // ---------- quick-add ----------
-    function fmtDue(d) {
-      if (!d) return null;
-      const date = new Date(d);
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const day = new Date(date); day.setHours(0, 0, 0, 0);
-      const diff = Math.round((day - today) / 86400000);
-      const time = date.getHours() === 23 && date.getMinutes() === 59 ? '' :
-        ' ' + date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      const label = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' :
-        diff > 1 && diff < 7 ? date.toLocaleDateString([], { weekday: 'short' }) :
-        date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-      return label + time;
-    }
-    const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`);
-
-    function renderChips() {
-      const raw = $('#qa').value.trim();
-      if (!raw) { $('#chips').innerHTML = ''; return; }
-      const p = parseQuickAdd(raw, courses, chrono);
-      const chips = [];
-      if (p.course) chips.push(p.course.name);
-      if (p.unknownTag) chips.push(`<span class="chip warn">#${esc(p.unknownTag)}: unknown course, won't save</span>`);
-      if (p.type) chips.push(p.type);
-      if (p.due_at) chips.push('due ' + fmtDue(p.due_at));
-      if (p.estimate_min) chips.push('~' + fmtMin(p.estimate_min));
-      if (p.units) chips.push(`${p.units} problems`);
-      if (p.importance !== 'should') chips.push(p.importance);
-      $('#chips').innerHTML = chips.map((c) => (c.startsWith('<') ? c : `<span class="chip">${esc(c)}</span>`)).join('');
-    }
-    $('#qa').addEventListener('input', renderChips);
-
-    $('#qaform').onsubmit = async (e) => {
+    $('#signin').onsubmit = async (e) => {
       e.preventDefault();
-      const raw = $('#qa').value.trim();
-      if (!raw) return;
-      const p = parseQuickAdd(raw, courses, chrono);
-      if (!p.title) return;
-      if (p.unknownTag) {
-        toast(`No course called #${p.unknownTag}. Fix the tag or remove it.`);
-        $('#qa').focus();
-        return;
-      }
-      const row = {
-        title: p.title,
-        course_id: p.course?.id ?? null,
-        type: p.type ?? AREA_DEFAULT_TYPE[p.course?.area] ?? 'personal',
-        importance: p.importance,
-        due_at: p.due_at ? p.due_at.toISOString() : null,
-        estimate_min: p.estimate_min,
-        estimate_source: p.estimate_min ? 'manual' : 'default',
-        remaining_min: p.estimate_min,
-        units: p.units,
-        status: 'ready',
-        raw_input: raw,
-      };
-      const { data, error } = await sb.from('tasks').insert(row).select('id').single();
-      if (error) return showError(error);
-      $('#qa').value = '';
-      renderChips();
-      await loadTasks();
-      toast(`Added "${p.title}"`, async () => {
-        await sb.from('tasks').delete().eq('id', data.id);
-        await loadTasks();
+      const { error } = await sb.auth.signInWithOtp({
+        email: $('#email').value,
+        options: { emailRedirectTo: location.href.split('#')[0] },
       });
+      $('#msg').textContent = error ? error.message : 'Check your email for the link.';
     };
+  }
 
-    // ---------- task list ----------
-    async function loadTasks() {
-      const { data, error } = await sb.from('tasks')
-        .select('id, title, due_at, importance, estimate_min, units, type, status, courses(name)')
-        .not('status', 'in', '(done,dropped)');
-      if (error) return showError(error);
-      tasks = data.sort((a, b) =>
-        (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity) ||
-        IMPORTANCE_RANK[a.importance] - IMPORTANCE_RANK[b.importance]);
-      renderList();
+  async function renderSignedIn() {
+    $('#auth').innerHTML = '';
+    $('#app').hidden = false;
+    $('#signout').hidden = false;
+    const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');
+    if (error) return showError(error);
+    courses = data;
+    await loadTasks();
+    await focus.restore();
+    $('#qa').focus();
+  }
+
+  $('#signout').onclick = () => sb.auth.signOut();
+  sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
+
+  // ---------- quick-add ----------
+  function fmtDue(d) {
+    if (!d) return null;
+    const date = new Date(d);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const day = new Date(date); day.setHours(0, 0, 0, 0);
+    const diff = Math.round((day - today) / 86400000);
+    const time = date.getHours() === 23 && date.getMinutes() === 59 ? '' :
+            ' ' + date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const label = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' :
+            diff > 1 && diff < 7 ? date.toLocaleDateString([], { weekday: 'short' }) :
+                    date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    return label + time;
+  }
+  const fmtMin = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`);
+
+  function renderChips() {
+    const raw = $('#qa').value.trim();
+    if (!raw) { $('#chips').innerHTML = ''; return; }
+    const p = parseQuickAdd(raw, courses, chrono);
+    const chips = [];
+    if (p.course) chips.push(p.course.name);
+    if (p.unknownTag) chips.push(`<span class="chip warn">#${esc(p.unknownTag)}: unknown course, won't save</span>`);
+    if (p.type) chips.push(p.type);
+    if (p.due_at) chips.push('due ' + fmtDue(p.due_at));
+    if (p.estimate_min) chips.push('~' + fmtMin(p.estimate_min));
+    if (p.units) chips.push(`${p.units} problems`);
+    if (p.importance !== 'should') chips.push(p.importance);
+    $('#chips').innerHTML = chips.map((c) => (c.startsWith('<') ? c : `<span class="chip">${esc(c)}</span>`)).join('');
+  }
+  $('#qa').addEventListener('input', renderChips);
+
+  $('#qaform').onsubmit = async (e) => {
+    e.preventDefault();
+    const raw = $('#qa').value.trim();
+    if (!raw) return;
+    const p = parseQuickAdd(raw, courses, chrono);
+    if (!p.title) return;
+    if (p.unknownTag) {
+      toast(`No course called #${p.unknownTag}. Fix the tag or remove it.`);
+      $('#qa').focus();
+      return;
     }
+    const row = {
+      title: p.title,
+      course_id: p.course?.id ?? null,
+      type: p.type ?? AREA_DEFAULT_TYPE[p.course?.area] ?? 'personal',
+      importance: p.importance,
+      due_at: p.due_at ? p.due_at.toISOString() : null,
+      estimate_min: p.estimate_min,
+      estimate_source: p.estimate_min ? 'manual' : 'default',
+      remaining_min: p.estimate_min,
+      units: p.units,
+      status: 'ready',
+      raw_input: raw,
+    };
+    const { data, error } = await sb.from('tasks').insert(row).select('id').single();
+    if (error) return showError(error);
+    $('#qa').value = '';
+    renderChips();
+    await loadTasks();
+    toast(`Added "${p.title}"`, async () => {
+      await sb.from('tasks').delete().eq('id', data.id);
+      await loadTasks();
+    });
+  };
 
-    function groupOf(t) {
-      if (!t.due_at) return 'No due date';
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const day = new Date(t.due_at); day.setHours(0, 0, 0, 0);
-      const diff = Math.round((day - today) / 86400000);
-      if (diff < 0) return 'From earlier';
-      if (diff === 0) return 'Today';
-      if (diff === 1) return 'Tomorrow';
-      if (diff < 7) return 'This week';
-      return 'Later';
-    }
+  // ---------- task list ----------
+  async function loadTasks() {
+    const { data, error } = await sb.from('tasks')
+            .select('id, title, course_id, due_at, importance, estimate_min, units, type, status, courses(name)')
+            .not('status', 'in', '(done,dropped)');
+    if (error) return showError(error);
+    tasks = data.sort((a, b) =>
+            (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity) ||
+            IMPORTANCE_RANK[a.importance] - IMPORTANCE_RANK[b.importance]);
+    renderList();
+  }
 
-    function renderList() {
-      const order = ['From earlier', 'Today', 'Tomorrow', 'This week', 'Later', 'No due date'];
-      const groups = Object.fromEntries(order.map((g) => [g, []]));
-      tasks.forEach((t) => groups[groupOf(t)].push(t));
-      const html = order.filter((g) => groups[g].length).map((g) => `
+  function groupOf(t) {
+    if (!t.due_at) return 'No due date';
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const day = new Date(t.due_at); day.setHours(0, 0, 0, 0);
+    const diff = Math.round((day - today) / 86400000);
+    if (diff < 0) return 'From earlier';
+    if (diff === 0) return 'Today';
+    if (diff === 1) return 'Tomorrow';
+    if (diff < 7) return 'This week';
+    return 'Later';
+  }
+
+  function renderList() {
+    const order = ['From earlier', 'Today', 'Tomorrow', 'This week', 'Later', 'No due date'];
+    const groups = Object.fromEntries(order.map((g) => [g, []]));
+    tasks.forEach((t) => groups[groupOf(t)].push(t));
+    const html = order.filter((g) => groups[g].length).map((g) => `
         <h3>${g}</h3>
         <ul>${groups[g].map((t) => {
-          const meta = [t.courses?.name, fmtDue(t.due_at), t.estimate_min && '~' + fmtMin(t.estimate_min),
-                        t.units && `${t.units} problems`, t.importance !== 'should' && t.importance].filter(Boolean);
-          return `<li>
+      const meta = [t.courses?.name, fmtDue(t.due_at), t.estimate_min && '~' + fmtMin(t.estimate_min),
+        t.units && `${t.units} problems`, t.importance !== 'should' && t.importance].filter(Boolean);
+      return `<li>
             <input type="checkbox" data-id="${t.id}" aria-label="Mark done">
             <div><div class="${t.importance === 'must' ? 'must' : ''}">${esc(t.title)}</div>
                  <div class="meta">${meta.map(esc).join(' · ')}</div></div>
+            <button class="start" data-start="${t.id}" title="Start a focus session">▶</button>
           </li>`;
-        }).join('')}</ul>`).join('');
-      $('#list').innerHTML = html || '<p class="hint">Nothing on the list. Add something above.</p>';
-    }
+    }).join('')}</ul>`).join('');
+    $('#list').innerHTML = html || '<p class="hint">Nothing on the list. Add something above.</p>';
+  }
 
-    $('#list').addEventListener('change', async (e) => {
-      if (e.target.type !== 'checkbox') return;
-      const id = e.target.dataset.id;
-      const t = tasks.find((x) => x.id === id);
-      const { error } = await sb.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).eq('id', id);
-      if (error) return showError(error);
+  $('#list').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-start]')?.dataset.start;
+    if (!id) return;
+    focus.openSetup(tasks.find((t) => t.id === id));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  $('#list').addEventListener('change', async (e) => {
+    if (e.target.type !== 'checkbox') return;
+    const id = e.target.dataset.id;
+    const t = tasks.find((x) => x.id === id);
+    const { error } = await sb.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).eq('id', id);
+    if (error) return showError(error);
+    await loadTasks();
+    toast(`Done: "${t.title}"`, async () => {
+      await sb.from('tasks').update({ status: t.status, completed_at: null }).eq('id', id);
       await loadTasks();
-      toast(`Done: "${t.title}"`, async () => {
-        await sb.from('tasks').update({ status: t.status, completed_at: null }).eq('id', id);
-        await loadTasks();
-      });
     });
+  });
 
-    // ---------- toast ----------
-    let toastTimer;
-    function toast(msg, onUndo) {
-      $('#toastmsg').textContent = msg;
-      $('#toast').style.display = 'flex';
-      $('#undo').style.display = onUndo ? '' : 'none';
-      $('#undo').onclick = async () => { $('#toast').style.display = 'none'; await onUndo(); };
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => ($('#toast').style.display = 'none'), 5000);
-    }
-    function showError(error) { toast('Error: ' + error.message); console.error(error); }
-  </script>
+  // ---------- toast ----------
+  let toastTimer;
+  function toast(msg, onUndo) {
+    $('#toastmsg').textContent = msg;
+    $('#toast').style.display = 'flex';
+    $('#undo').style.display = onUndo ? '' : 'none';
+    $('#undo').onclick = async () => { $('#toast').style.display = 'none'; await onUndo(); };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => ($('#toast').style.display = 'none'), 5000);
+  }
+  function showError(error) { toast('Error: ' + error.message); console.error(error); }
+</script>
 </body>
 </html>
