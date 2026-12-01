@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planner</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    input, button { font: inherit; padding: .4rem .6rem; }
+  </style>
+</head>
+<body>
+  <h1>Planner</h1>
+  <div id="auth"></div>
+  <main id="app" hidden>
+    <p id="who"></p>
+    <h2>Courses</h2>
+    <ul id="courses"></ul>
+    <button id="signout">Sign out</button>
+  </main>
+
+  <script type="module">
+    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+    const SUPABASE_URL = 'https://YOUR-PROJECT.supabase.co';
+    const SUPABASE_ANON_KEY = 'YOUR-ANON-KEY';
+    const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const $ = (s) => document.querySelector(s);
+
+    function renderSignedOut() {
+      $('#app').hidden = true;
+      $('#auth').innerHTML = `
+        <form id="signin">
+          <input id="email" type="email" placeholder="you@gmail.com" required>
+          <button>Email me a sign-in link</button>
+        </form>
+        <p id="msg"></p>`;
+      $('#signin').onsubmit = async (e) => {
+        e.preventDefault();
+        const { error } = await sb.auth.signInWithOtp({
+          email: $('#email').value,
+          options: { emailRedirectTo: location.href.split('#')[0] },
+        });
+        $('#msg').textContent = error ? error.message : 'Check your email for the link.';
+      };
+    }
+
+    async function renderSignedIn(user) {
+      $('#auth').innerHTML = '';
+      $('#app').hidden = false;
+      $('#who').textContent = `Signed in as ${user.email}`;
+      // Smoke test: RLS should return only your own courses.
+      const { data, error } = await sb.from('courses').select('name, area').order('name');
+      $('#courses').innerHTML = error
+        ? `<li>Error: ${error.message}</li>`
+        : (data.length ? data.map((c) => `<li>${c.name} <small>(${c.area})</small></li>`).join('')
+                       : '<li>No courses yet. Run seed_courses.sql.</li>');
+    }
+
+    $('#signout').onclick = () => sb.auth.signOut();
+    sb.auth.onAuthStateChange((_event, session) =>
+      session ? renderSignedIn(session.user) : renderSignedOut());
+  </script>
+</body>
+</html>
