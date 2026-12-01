@@ -112,7 +112,7 @@
       const p = parseQuickAdd(raw, courses, chrono);
       const chips = [];
       if (p.course) chips.push(p.course.name);
-      if (p.unknownTag) chips.push(`<span class="chip warn">#${esc(p.unknownTag)}? no such course</span>`);
+      if (p.unknownTag) chips.push(`<span class="chip warn">#${esc(p.unknownTag)}: unknown course, won't save</span>`);
       if (p.type) chips.push(p.type);
       if (p.due_at) chips.push('due ' + fmtDue(p.due_at));
       if (p.estimate_min) chips.push('~' + fmtMin(p.estimate_min));
@@ -128,6 +128,11 @@
       if (!raw) return;
       const p = parseQuickAdd(raw, courses, chrono);
       if (!p.title) return;
+      if (p.unknownTag) {
+        toast(`No course called #${p.unknownTag}. Fix the tag or remove it.`);
+        $('#qa').focus();
+        return;
+      }
       const row = {
         title: p.title,
         course_id: p.course?.id ?? null,
