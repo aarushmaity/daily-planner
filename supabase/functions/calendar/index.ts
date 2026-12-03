@@ -1,7 +1,7 @@
 // Edge Function "calendar": the only code that ever sees your Google refresh token.
 // Actions (POST JSON, called with the signed-in user's token via supabase.functions.invoke):
 //   { action: 'connect', code }               exchange a Google auth code, store the refresh token
-//   { action: 'busy', timeMin, timeMax }      free/busy for your primary calendar
+//   { action: 'events', timeMin, timeMax }    events on your primary calendar (title, times, all-day, free/busy)
 //   { action: 'disconnect' }                  revoke at Google and delete the stored token
 // Secrets to set in Supabase: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
 // Deploy with JWT verification OFF; this function checks the user itself.
@@ -73,24 +73,39 @@ Deno.serve(async (req) => {
         return json({ connected: false });
     }
 
-    if (body.action === 'busy') {
-        if (!conn) return json({ connected: false, busy: [] });
+    if (body.action === 'events') {
+        if (!conn) return json({ connected: false, events: [] });
         const { ok, body: tok } = await googleToken({ refresh_token: conn.refresh_token, grant_type: 'refresh_token' });
         if (!ok) {
             if (tok.error === 'invalid_grant') {          // revoked or expired: forget it so the UI offers Connect again
                 await admin.from('calendar_connections').delete().eq('user_id', user.id);
-                return json({ connected: false, busy: [] });
+                return json({ connected: false, events: [] });
             }
             return json({ error: `Google: ${tok.error_description ?? tok.error}` }, 502);
         }
-        const res = await fetch('https://www.googleapis.com/calendar/v3/freeBusy', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${tok.access_token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ timeMin: body.timeMin, timeMax: body.timeMax, items: [{ id: 'primary' }] }),
-        });
-        const fb = await res.json();
-        if (!res.ok) return json({ error: `Calendar: ${fb.error?.message ?? res.status}` }, 502);
-        return json({ connected: true, busy: fb.calendars?.primary?.busy ?? [] });
+        const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+        url.search = new URLSearchParams({
+            timeMin: body.timeMin, timeMax: body.timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '50',
+            fields: 'items(summary,start,end,transparency,status)',
+        }).toString();
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${tok.access_token}` } });
+        const data = await res.json();
+        if (!res.ok) {
+            // a token from the older free/busy-only connection lacks this scope: ask to reconnect
+            if (res.status === 403 && /insufficient/i.test(JSON.stringify(data.error ?? ''))) {
+                await admin.from('calendar_connections').delete().eq('user_id', user.id);
+                return json({ connected: false, events: [], reconnect: true });
+            }
+            return json({ error: `Calendar: ${data.error?.message ?? res.status}` }, 502);
+        }
+        const events = (data.items ?? []).filter((e) => e.status !== 'cancelled').map((e) => ({
+            title: e.summary || '(no title)',
+            start: e.start?.dateTime ?? e.start?.date,
+            end: e.end?.dateTime ?? e.end?.date,
+            allDay: !e.start?.dateTime,
+            free: e.transparency === 'transparent',     // events marked "Free" in Google Calendar don't block time
+        }));
+        return json({ connected: true, events });
     }
 
     return json({ error: 'Unknown action' }, 400);

@@ -68,6 +68,10 @@
     .cheat-grid h4 { margin: .3rem 0 .2rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
     .cheat-grid code { background: #f3f4f6; border-radius: 4px; padding: 0 .3rem; }
     .cheat-grid div { line-height: 1.7; }
+    .cal-list { list-style: none; padding: 0; margin: .2rem 0 0; width: 100%; font-size: .85rem; }
+    .cal-list li { border: none; padding: .15rem 0; display: block; }
+    .cal-list .cal-time { color: var(--muted); display: inline-block; min-width: 8.5rem; font-variant-numeric: tabular-nums; }
+    .cal-list .cal-free { color: var(--muted); }
     .cal-strip button.linkish { border: none; color: var(--muted); font-size: .75rem; margin-left: auto; text-decoration: underline; }
   </style>
 </head>
@@ -110,7 +114,7 @@
   let tasks = [];
   const stats = createStats({ sb, esc, showError });
   const reflect = createReflect({ sb, esc, toast, showError });
-  const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, showError, toast });
+  const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); } });
   const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
   const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };

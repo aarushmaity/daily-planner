@@ -1,7 +1,11 @@
-// Google Calendar: connect once, then show today's busy time and how much free time is left.
-// Read-only (free/busy scope). Writing time blocks back to Calendar comes later.
+// Google Calendar: connect once, then show today's events and how much free time is left.
+// Scopes: read events on your calendars (titles included), and manage only calendars this app creates
+// (used later to write planner time blocks to a separate "Planner" calendar; your own events stay read-only).
 
-const SCOPE = 'https://www.googleapis.com/auth/calendar.freebusy';
+const SCOPE = [
+    'https://www.googleapis.com/auth/calendar.events.readonly',
+    'https://www.googleapis.com/auth/calendar.app.created',
+].join(' ');
 
 let gisLoaded;
 function loadGis() {
@@ -28,7 +32,7 @@ export function freeMinutes(busy, from, to) {
     return Math.max(0, Math.round((to - from - busyMs) / 60000));
 }
 
-export function createCalendar({ sb, clientId, showError, toast }) {
+export function createCalendar({ sb, clientId, esc, showError, toast }) {
     const root = document.getElementById('calendar');
     const t = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
@@ -70,24 +74,30 @@ export function createCalendar({ sb, clientId, showError, toast }) {
         const bed = new Date(now); bed.setHours(23, 0, 0, 0);        // TODO: use settings.sleep_start once the audit sets it
         if (bed <= now) bed.setDate(bed.getDate() + 1);
         try {
-            const res = await call({ action: 'busy', timeMin: now.toISOString(), timeMax: bed.toISOString() });
+            const res = await call({ action: 'events', timeMin: now.toISOString(), timeMax: bed.toISOString() });
             if (!res.connected) {
-                root.innerHTML = `<div class="cal-strip"><span class="hint">Google Calendar not connected.</span>
+                root.innerHTML = `<div class="cal-strip"><span class="hint">${res.reconnect
+                    ? 'Calendar needs to be reconnected for event titles.' : 'Google Calendar not connected.'}</span>
           <button type="button" id="c-connect">Connect Calendar</button></div>`;
                 root.querySelector('#c-connect').onclick = connect;
                 return;
             }
-            const free = freeMinutes(res.busy, now, bed);
-            const busyList = res.busy.length
-                ? res.busy.map((b) => `${t(b.start)}–${t(b.end)}`).join(', ')
-                : 'nothing scheduled';
+            const timed = res.events.filter((e) => !e.allDay);
+            const allDay = res.events.filter((e) => e.allDay);
+            const blocking = timed.filter((e) => !e.free);
+            const free = freeMinutes(blocking, now, bed);
+            const items = [
+                ...allDay.map((e) => `<li><span class="cal-time">All day</span> ${esc(e.title)}</li>`),
+                ...timed.map((e) => `<li${e.free ? ' class="cal-free"' : ''}><span class="cal-time">${t(e.start)}–${t(e.end)}</span> ${esc(e.title)}</li>`),
+            ];
             root.innerHTML = `<div class="cal-strip">
           <span><strong>${Math.floor(free / 60)}h ${free % 60}m free</strong> before ${t(bed.toISOString())}</span>
-          <span class="hint">Busy: ${busyList}</span>
-          <button type="button" id="c-disconnect" class="linkish">disconnect</button></div>`;
+          <button type="button" id="c-disconnect" class="linkish">disconnect</button>
+          ${items.length ? `<ul class="cal-list">${items.join('')}</ul>` : '<span class="hint">Nothing else on your calendar today.</span>'}
+        </div>`;
             root.querySelector('#c-disconnect').onclick = disconnect;
         } catch (e) {
-            root.innerHTML = `<div class="cal-strip"><span class="hint">Calendar unavailable: ${String(e.message).replace(/[<>&]/g, '')}</span></div>`;
+            root.innerHTML = `<div class="cal-strip"><span class="hint">Calendar unavailable: ${esc(e.message)}</span></div>`;
         }
     }
 
