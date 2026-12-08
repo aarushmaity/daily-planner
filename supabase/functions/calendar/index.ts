@@ -2,6 +2,8 @@
 // Actions (POST JSON, called with the signed-in user's token via supabase.functions.invoke):
 //   { action: 'connect', code }               exchange a Google auth code, store the refresh token
 //   { action: 'events', timeMin, timeMax }    events on your primary calendar (title, times, all-day, free/busy)
+//   { action: 'sync_blocks', blocks: [...] }  create/update/delete planner blocks on the app's own "Planner" calendar
+//                                             each block: { key, title, start, end, eventId?, remove? } -> [{ key, eventId }]
 //   { action: 'disconnect' }                  revoke at Google and delete the stored token
 // Secrets to set in Supabase: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
 // Deploy with JWT verification OFF; this function checks the user itself.
@@ -23,6 +25,8 @@ const admin = createClient(Deno.env.get('SUPABASE_URL'), secretKey, { auth: { pe
 
 const CLIENT_ID = Deno.env.get('GOOGLE_CLIENT_ID');
 const CLIENT_SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET');
+const GCAL = 'https://www.googleapis.com/calendar/v3';
+const TIME_ZONE = 'America/Chicago';
 
 async function googleToken(params) {
     const res = await fetch('https://oauth2.googleapis.com/token', {
@@ -62,7 +66,7 @@ Deno.serve(async (req) => {
     }
 
     const { data: conn, error: connError } = await admin.from('calendar_connections')
-        .select('refresh_token').eq('user_id', user.id).maybeSingle();
+        .select('refresh_token, planner_calendar_id').eq('user_id', user.id).maybeSingle();
     if (connError) return json({ error: connError.message }, 500);
 
     if (body.action === 'disconnect') {
@@ -73,26 +77,30 @@ Deno.serve(async (req) => {
         return json({ connected: false });
     }
 
-    if (body.action === 'events') {
-        if (!conn) return json({ connected: false, events: [] });
-        const { ok, body: tok } = await googleToken({ refresh_token: conn.refresh_token, grant_type: 'refresh_token' });
-        if (!ok) {
-            if (tok.error === 'invalid_grant') {          // revoked or expired: forget it so the UI offers Connect again
-                await admin.from('calendar_connections').delete().eq('user_id', user.id);
-                return json({ connected: false, events: [] });
-            }
-            return json({ error: `Google: ${tok.error_description ?? tok.error}` }, 502);
+    if (!conn) return json({ connected: false, events: [], results: [] });
+
+    // fresh access token for the remaining actions
+    const { ok: tokOk, body: tok } = await googleToken({ refresh_token: conn.refresh_token, grant_type: 'refresh_token' });
+    if (!tokOk) {
+        if (tok.error === 'invalid_grant') {          // revoked or expired: forget it so the UI offers Connect again
+            await admin.from('calendar_connections').delete().eq('user_id', user.id);
+            return json({ connected: false, events: [], results: [] });
         }
-        const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events');
+        return json({ error: `Google: ${tok.error_description ?? tok.error}` }, 502);
+    }
+    const auth = { Authorization: `Bearer ${tok.access_token}` };
+    const insufficient = (status, data) => status === 403 && /insufficient/i.test(JSON.stringify(data?.error ?? ''));
+
+    if (body.action === 'events') {
+        const url = new URL(`${GCAL}/calendars/primary/events`);
         url.search = new URLSearchParams({
             timeMin: body.timeMin, timeMax: body.timeMax, singleEvents: 'true', orderBy: 'startTime', maxResults: '50',
             fields: 'items(summary,start,end,transparency,status)',
         }).toString();
-        const res = await fetch(url, { headers: { Authorization: `Bearer ${tok.access_token}` } });
+        const res = await fetch(url, { headers: auth });
         const data = await res.json();
         if (!res.ok) {
-            // a token from the older free/busy-only connection lacks this scope: ask to reconnect
-            if (res.status === 403 && /insufficient/i.test(JSON.stringify(data.error ?? ''))) {
+            if (insufficient(res.status, data)) {        // older connection without this scope: ask to reconnect
                 await admin.from('calendar_connections').delete().eq('user_id', user.id);
                 return json({ connected: false, events: [], reconnect: true });
             }
@@ -106,6 +114,71 @@ Deno.serve(async (req) => {
             free: e.transparency === 'transparent',     // events marked "Free" in Google Calendar don't block time
         }));
         return json({ connected: true, events });
+    }
+
+    if (body.action === 'sync_blocks') {
+        const blocks = Array.isArray(body.blocks) ? body.blocks.slice(0, 50) : [];
+
+        // the app's own calendar: create it once, remember its id
+        let calId = conn.planner_calendar_id;
+        const ensureCalendar = async (force = false) => {
+            if (calId && !force) return calId;
+            const res = await fetch(`${GCAL}/calendars`, {
+                method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ summary: 'Planner', description: 'Time blocks from your Planner app', timeZone: TIME_ZONE }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                if (insufficient(res.status, data)) throw Object.assign(new Error('reconnect'), { reconnect: true });
+                throw new Error(`Calendar: ${data.error?.message ?? res.status}`);
+            }
+            calId = data.id;
+            await admin.from('calendar_connections').update({ planner_calendar_id: calId }).eq('user_id', user.id);
+            return calId;
+        };
+
+        const eventBody = (b) => JSON.stringify({
+            summary: b.title,
+            start: { dateTime: b.start, timeZone: TIME_ZONE },
+            end: { dateTime: b.end, timeZone: TIME_ZONE },
+            reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 5 }] },
+        });
+
+        const results = [];
+        try {
+            await ensureCalendar();
+            for (const b of blocks) {
+                const send = async () => {
+                    const base = `${GCAL}/calendars/${encodeURIComponent(calId)}/events`;
+                    if (b.remove) {
+                        if (!b.eventId) return { key: b.key, eventId: null };
+                        const r = await fetch(`${base}/${encodeURIComponent(b.eventId)}`, { method: 'DELETE', headers: auth });
+                        if (!r.ok && r.status !== 404 && r.status !== 410) return { key: b.key, error: `delete ${r.status}`, status: r.status };
+                        return { key: b.key, eventId: null };
+                    }
+                    const r = await fetch(b.eventId ? `${base}/${encodeURIComponent(b.eventId)}` : base, {
+                        method: b.eventId ? 'PATCH' : 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: eventBody(b),
+                    });
+                    const d = await r.json();
+                    if (!r.ok) return { key: b.key, error: d.error?.message ?? String(r.status), status: r.status };
+                    return { key: b.key, eventId: d.id };
+                };
+                let out = await send();
+                // the event was deleted in Google: create it fresh
+                if (out.status === 404 && !b.remove && b.eventId) { b.eventId = undefined; out = await send(); }
+                // the whole Planner calendar was deleted in Google: recreate it once and retry
+                if (out.status === 404 && !b.remove) { await ensureCalendar(true); out = await send(); }
+                delete out.status;
+                results.push(out);
+            }
+        } catch (e) {
+            if (e.reconnect) {
+                await admin.from('calendar_connections').delete().eq('user_id', user.id);
+                return json({ connected: false, reconnect: true, results });
+            }
+            return json({ error: e.message, results }, 502);
+        }
+        return json({ connected: true, results });
     }
 
     return json({ error: 'Unknown action' }, 400);
