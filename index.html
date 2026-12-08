@@ -35,6 +35,29 @@
     .focus-btns button { border-radius: 20px; border: 1px solid #d1d5db; background: transparent; cursor: pointer; padding: .4rem 1.1rem; }
     .focus-btns button.primary { background: #378ADD; border-color: #378ADD; color: #fff; }
     .focus-meta { color: var(--muted); font-size: .85rem; }
+    .focus-prompt { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: center; background: #fef3c7; color: #92400e; border-radius: 10px; padding: .5rem .8rem; font-size: .9rem; }
+    .focus-prompt button { border: 1px solid #d97706; background: #fff; border-radius: 999px; cursor: pointer; padding: .25rem .8rem; font-size: .85rem; }
+    /* morning view */
+    .morning h4 { margin: .2rem 0 .4rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; gap: .5rem; align-items: center; }
+    .morning h4 .linkish, .stats-head .linkish { border: none; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: .75rem; padding: 0; text-transform: none; letter-spacing: 0; }
+    .m-section { margin: .9rem 0; }
+    .m-first { background: #eef2ff; color: #3730a3; border-radius: 8px; padding: .5rem .8rem; margin: 0 0 .6rem; font-size: .9rem; }
+    .m-pick { display: block; padding: .25rem 0; font-size: .9rem; cursor: pointer; }
+    .m-pick input { margin-right: .4rem; }
+    .m-must { padding: .15rem 0; }
+    .m-cap { display: flex; align-items: center; gap: .7rem; font-size: .8rem; color: var(--muted); margin-bottom: .5rem; }
+    .m-cap-bar { flex: 1; height: 8px; background: #f3f4f6; border-radius: 999px; overflow: hidden; }
+    .m-cap-bar div { height: 100%; background: #378ADD; }
+    .m-blocks li { align-items: center; }
+    .m-time { color: var(--muted); font-size: .85rem; min-width: 8.5rem; font-variant-numeric: tabular-nums; }
+    .m-timepick { width: 8rem; padding: .2rem .3rem; }
+    .m-acts { display: flex; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
+    .m-acts button, .m-miss button { border: 1px solid #d1d5db; background: transparent; border-radius: 999px; cursor: pointer; padding: .15rem .6rem; font-size: .78rem; }
+    .m-acts button[data-a="accept"] { border-color: #378ADD; color: #378ADD; }
+    .m-accepted { background: #f0f9ff; }
+    .m-done > div { text-decoration: line-through; color: var(--muted); }
+    .m-miss, .m-cls { font-size: .9rem; padding: .2rem 0; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+    .stats-head > span { display: flex; gap: .4rem; }
     .timer-ring { position: relative; width: 180px; height: 180px; }
     .timer-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; }
     .timer-display { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -76,10 +99,11 @@
   </style>
 </head>
 <body>
-<header><h1>Planner</h1><button id="reflectbtn" hidden>Reflect</button><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
+<header><h1>Planner</h1><button id="todaybtn" hidden>Today</button><button id="reflectbtn" hidden>Reflect</button><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
 <div id="auth"></div>
 
 <main id="app" hidden>
+  <section id="morning"></section>
   <section id="calendar"></section>
   <section id="reflect"></section>
   <section id="stats"></section>
@@ -102,6 +126,7 @@
   import { createStats } from './js/stats.js';
   import { createCalendar } from './js/calendar.js';
   import { createReflect } from './js/reflect.js';
+  import { createMorning } from './js/morning.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
@@ -112,10 +137,14 @@
 
   let courses = [];
   let tasks = [];
+  let settings = null;          // your row in the settings table (null = defaults)
   const stats = createStats({ sb, esc, showError });
   const reflect = createReflect({ sb, esc, toast, showError });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
-  const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); } });
+  const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
+    getPauseCheckMin: () => settings?.pause_check_min ?? 15 });
+  const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
+    onChange: () => loadTasks() });
   const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
   const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };
 
@@ -125,6 +154,7 @@
     $('#signout').hidden = true;
     $('#statsbtn').hidden = true;
     $('#reflectbtn').hidden = true;
+    $('#todaybtn').hidden = true;
     $('#auth').innerHTML = `
         <form id="signin">
           <input id="email" type="email" placeholder="you@gmail.com" required>
@@ -147,6 +177,9 @@
     $('#signout').hidden = false;
     $('#statsbtn').hidden = false;
     $('#reflectbtn').hidden = false;
+    $('#todaybtn').hidden = false;
+    const { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
+    settings = settingsRow;
     const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');
     if (error) return showError(error);
     courses = data;
@@ -154,11 +187,13 @@
     await loadTasks();
     await focus.restore();
     calendar.refresh();
-    $('#qa').focus();
+    await morning.autoOpen();
+    if (!$('#morning').innerHTML) $('#qa').focus();
   }
 
   $('#signout').onclick = () => sb.auth.signOut();
   $('#reflectbtn').onclick = () => reflect.toggle();
+  $('#todaybtn').onclick = () => morning.toggle();
   $('#statsbtn').onclick = async () => { $('#statsbtn').textContent = (await stats.toggle()) ? 'Hide stats' : 'Stats'; };
   sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
 

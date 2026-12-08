@@ -69,9 +69,24 @@ export function createCalendar({ sb, clientId, esc, showError, toast }) {
         catch (e) { showError(e); }
     }
 
+    // today's events from midnight to midnight, for the morning view (null when not connected)
+    async function fetchToday() {
+        const start = new Date(); start.setHours(0, 0, 0, 0);
+        const end = new Date(start); end.setDate(end.getDate() + 1);
+        const res = await call({ action: 'events', timeMin: start.toISOString(), timeMax: end.toISOString() });
+        return res.connected ? res.events : null;
+    }
+
+    // create/update/delete blocks on the app's own "Planner" calendar; returns [{key, eventId, error?}] or null if not connected
+    async function syncBlocks(blocks) {
+        if (!blocks.length) return [];
+        const res = await call({ action: 'sync_blocks', blocks });
+        return res.connected ? res.results : null;
+    }
+
     async function refresh() {
         const now = new Date();
-        const bed = new Date(now); bed.setHours(23, 0, 0, 0);        // TODO: use settings.sleep_start once the audit sets it
+        const bed = new Date(now); bed.setHours(23, 0, 0, 0);
         if (bed <= now) bed.setDate(bed.getDate() + 1);
         try {
             const res = await call({ action: 'events', timeMin: now.toISOString(), timeMax: bed.toISOString() });
@@ -101,5 +116,5 @@ export function createCalendar({ sb, clientId, esc, showError, toast }) {
         }
     }
 
-    return { refresh };
+    return { refresh, fetchToday, syncBlocks };
 }
