@@ -1,6 +1,8 @@
 // Focus timer — adapted from the college planner's Pomodoro (timestamp-based tick, chime, progress ring).
 // New: logs every session to focus_sessions so actual minutes feed the estimator.
 // Actual minutes = time spent in WORK phases only; pauses and breaks are excluded.
+// Guards: auto-pause when the page was asleep/closed too long, a check-in after a long pause,
+// "keep going or take 10?" every 50 min in Flex, and an editable minutes field at Finish.
 
 const MODES = { '25/5': [25, 5], '50/10': [50, 10], flex: null };
 const CIRC = 2 * Math.PI * 80;
@@ -32,10 +34,15 @@ const fmtClock = (secs) => {
     return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m).padStart(2, '0')) + ':' + String(s).padStart(2, '0');
 };
 
-export function createFocus({ sb, esc, toast, showError, onChange }) {
+const FLEX_CHECK_MIN = 50;
+const BREAK_MIN = 10;
+
+export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheckMin = () => 15 }) {
     const root = document.getElementById('focus');
     let s = null;        // the running session
     let interval = null;
+    let pauseTimer = null;
+    const fmtT = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
     const save = () => { try { s ? localStorage.setItem(LS_KEY, JSON.stringify(s)) : localStorage.removeItem(LS_KEY); } catch (e) {} };
     const loadLocal = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { return null; } };
@@ -88,7 +95,7 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
             unitsPlanned: row.units_planned, phase: 'work', running: true,
             workSeconds: 0, workRunStart: now,
             phaseEnd: MODES[mode] ? now + MODES[mode][0] * 60000 : null,
-            pausedLeft: null,
+            pausedLeft: null, lastSeen: now, nextCheck: FLEX_CHECK_MIN * 60, prompt: null,
         };
         save();
         renderRunning();
@@ -109,6 +116,7 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
           <div class="timer-center"><div class="timer-display" id="t-display">00:00</div><div class="timer-mode-label" id="t-label">FOCUS</div></div>
         </div>
         <div class="focus-meta" id="t-worked"></div>
+        <div class="focus-prompt" id="t-prompt" hidden></div>
         <div class="focus-btns">
           <button type="button" id="t-discard">Discard</button>
           <button type="button" id="t-toggle" class="primary">Pause</button>
@@ -119,6 +127,65 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
         root.querySelector('#t-finish').onclick = finish;
         root.querySelector('#t-discard').onclick = discard;
         paint();
+        renderPrompt();
+    }
+
+    /* ── check-ins: away, long pause, 50-min in Flex ── */
+    function renderPrompt() {
+        const box = root.querySelector('#t-prompt');
+        if (!box) return;
+        const p = s && s.prompt;
+        if (!p) { box.hidden = true; box.innerHTML = ''; return; }
+        const texts = {
+            away: () => `Looks like you were away ${fmtT(p.from)}–${fmtT(p.to)}, so the timer paused at ${fmtT(p.from)}.`,
+            paused: () => `Paused for ${getPauseCheckMin()} min. Still working on this?`,
+            flex: () => `${Math.round(workSecs() / 60)} min in. Keep going or take ${BREAK_MIN}?`,
+            breakover: () => `Break's over.`,
+        };
+        const buttons = {
+            away: [['count', 'I was working, count it'], ['stay', 'Keep paused']],
+            paused: [['resume', 'Resume'], ['finish', 'Finish']],
+            flex: [['keep', 'Keep going'], ['break', `Take ${BREAK_MIN}`]],
+            breakover: [['resume', 'Resume'], ['finish', 'Finish']],
+        };
+        box.hidden = false;
+        box.innerHTML = `<span>${texts[p.kind]()}</span>` +
+            buttons[p.kind].map(([k, label]) => `<button type="button" data-p="${k}">${label}</button>`).join('');
+        box.querySelectorAll('[data-p]').forEach((btn) => (btn.onclick = () => answer(btn.dataset.p)));
+    }
+
+    function setPrompt(kind, extra = {}) { s.prompt = { kind, ...extra }; save(); renderPrompt(); }
+    function clearPrompt() { if (s) { s.prompt = null; save(); } renderPrompt(); }
+
+    function answer(k) {
+        const p = s.prompt;
+        if (k === 'count' && p?.kind === 'away') {
+            if (p.phase === 'work') s.workSeconds += (p.to - p.from) / 1000;
+            clearPrompt(); resume(); return;
+        }
+        if (k === 'stay') { s.pausedAt = Date.now(); clearPrompt(); armPauseCheck(); return; }   // restart the 15-min clock from now
+        if (k === 'resume') { clearPrompt(); resume(); return; }
+        if (k === 'finish') { clearPrompt(); finish(); return; }
+        if (k === 'keep') { s.nextCheck += FLEX_CHECK_MIN * 60; clearPrompt(); return; }
+        if (k === 'break') {
+            s.nextCheck += FLEX_CHECK_MIN * 60; clearPrompt(); pause();
+            s.breakUntil = Date.now() + BREAK_MIN * 60000; save();
+            armPauseCheck();
+        }
+    }
+
+    // one timer for "you've been paused a while" (or "break's over" after Take 10)
+    function armPauseCheck() {
+        clearTimeout(pauseTimer);
+        if (!s || s.running) return;
+        const breakLeft = s.breakUntil ? s.breakUntil - Date.now() : 0;
+        const since = Date.now() - (s.pausedAt || Date.now());
+        const wait = breakLeft > 0 ? breakLeft : Math.max(0, getPauseCheckMin() * 60000 - since);
+        pauseTimer = setTimeout(() => {
+            if (!s || s.running || s.prompt) return;
+            playChime(true);
+            if (s.breakUntil) { s.breakUntil = null; setPrompt('breakover'); } else setPrompt('paused');
+        }, wait);
     }
 
     function paint() {
@@ -148,6 +215,20 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
     // timestamp-based tick (from the college planner): accurate even when the tab sleeps
     function tick() {
         if (!s || !s.running) return;
+        const nowMs = Date.now();
+        // the page was asleep or closed: pause as of when it was last seen, then ask
+        if (s.lastSeen && nowMs - s.lastSeen > getPauseCheckMin() * 60000) {
+            const at = s.lastSeen, phase = s.phase;
+            if (phase === 'work') { s.workSeconds += Math.max(0, (Math.min(at, s.phaseEnd ?? at) - s.workRunStart) / 1000); s.workRunStart = null; }
+            s.pausedLeft = s.phaseEnd ? Math.max(0, (s.phaseEnd - at) / 1000) : null;
+            s.running = false; s.pausedAt = at;
+            clearInterval(interval);
+            setPrompt('away', { from: at, to: nowMs, phase });
+            paint();
+            return;
+        }
+        if (nowMs - (s.savedAt || 0) > 5000) { s.lastSeen = nowMs; s.savedAt = nowMs; save(); } else s.lastSeen = nowMs;
+        if (s.mode === 'flex' && !s.prompt && workSecs() >= s.nextCheck) { playChime(false); setPrompt('flex'); }
         const len = MODES[s.mode];
         if (len && Date.now() >= s.phaseEnd) {
             if (s.phase === 'work') {
@@ -177,8 +258,10 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
         if (s.phase === 'work') { s.workSeconds += (Date.now() - s.workRunStart) / 1000; s.workRunStart = null; }
         s.pausedLeft = s.phaseEnd ? (s.phaseEnd - Date.now()) / 1000 : null;
         s.running = false;
+        s.pausedAt = Date.now();
         clearInterval(interval);
         save(); paint();
+        armPauseCheck();
     }
 
     function resume() {
@@ -187,18 +270,23 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
         if (s.phase === 'work') s.workRunStart = now;
         s.pausedLeft = null;
         s.running = true;
+        s.pausedAt = null; s.breakUntil = null; s.lastSeen = now;
+        clearTimeout(pauseTimer);
         save(); run();
     }
 
     /* ── step 3: finish ── */
     function finish() {
         if (s.running) pause();
+        clearTimeout(pauseTimer);
+        s.prompt = null;
         s.finishedAt = s.finishedAt || new Date().toISOString();
         save();
         root.innerHTML = `
       <div class="focus-card">
-        <div class="focus-title">${esc(s.title)} · ${Math.round(s.workSeconds / 60)} min</div>
+        <div class="focus-title">${esc(s.title)}</div>
         <form id="ffinish" class="focus-form">
+          <label>Minutes worked <input id="f-mins" type="number" min="0" step="1" value="${Math.round(s.workSeconds / 60)}" required></label>
           <label>Outcome <select id="f-outcome"><option value="done">Done</option><option value="partial">Not done yet</option></select></label>
           <label>Problems done <input id="f-done" type="number" min="0" value="${s.unitsPlanned ?? ''}"></label>
           <label>Worth it? <select id="f-worth"><option value="needed">Needed</option><option value="partly">Partly</option><option value="not_needed">Didn't need</option></select></label>
@@ -215,10 +303,12 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
             // clamp so a slightly-behind device clock can't end a session before the server says it started
             const ended = Math.max(Date.parse(s.finishedAt), Date.parse(s.startedAt));
             const elapsed = (ended - Date.parse(s.startedAt)) / 1000;
+            // your correction wins; it can't exceed the time between start and finish
+            const worked = Math.min(elapsed, Math.max(0, (parseFloat(root.querySelector('#f-mins').value) || 0) * 60));
             const doneVal = root.querySelector('#f-done').value;
             const { error } = await sb.from('focus_sessions').update({
                 ended_at: new Date(ended).toISOString(),
-                paused_seconds: Math.max(0, Math.round(elapsed - s.workSeconds)),
+                paused_seconds: Math.max(0, Math.round(elapsed - worked)),
                 outcome: outcome.value,
                 units_done: doneVal === '' ? null : parseInt(doneVal, 10),
                 worth_it: root.querySelector('#f-worth').value,
@@ -229,7 +319,7 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
                 const { error: e2 } = await sb.from('tasks').update({ status: 'done', completed_at: s.finishedAt }).eq('id', s.taskId);
                 if (e2) return showError(e2);
             }
-            toast(`Logged ${Math.round(s.workSeconds / 60)} min on "${s.title}"`);
+            toast(`Logged ${Math.round(worked / 60)} min on "${s.title}"`);
             s = null; save(); root.innerHTML = '';
             onChange();
         };
@@ -237,6 +327,7 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
 
     async function discard() {
         clearInterval(interval);
+        clearTimeout(pauseTimer);
         const { error } = await sb.from('focus_sessions').delete().eq('id', s.id);
         if (error) return showError(error);
         s = null; save(); root.innerHTML = '';
@@ -259,7 +350,7 @@ export function createFocus({ sb, esc, toast, showError, onChange }) {
         };
         if (s.finishedAt) return finish();
         renderRunning();
-        if (s.running) run();
+        if (s.running) run(); else if (!s.prompt) armPauseCheck();
     }
 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
