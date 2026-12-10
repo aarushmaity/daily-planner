@@ -58,6 +58,15 @@
     .m-done > div { text-decoration: line-through; color: var(--muted); }
     .m-miss, .m-cls { font-size: .9rem; padding: .2rem 0; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
     .stats-head > span { display: flex; gap: .4rem; }
+    /* edit a task: click its title */
+    .t-title { cursor: pointer; }
+    .t-title:hover { text-decoration: underline; text-decoration-color: #d1d5db; }
+    li.t-edit { display: block; background: #f9fafb; padding: .8rem; border-radius: 8px; }
+    li.t-edit input { width: auto; height: auto; margin-top: 0; }
+    .t-editform { justify-content: flex-start; }
+    .t-editform input:not([type=number]), .t-editform select { padding: .35rem .5rem; }
+    .t-editform .wide input { width: 100%; box-sizing: border-box; }
+    .focus-btns button.danger { background: #dc2626; border-color: #dc2626; color: #fff; }
     .timer-ring { position: relative; width: 180px; height: 180px; }
     .timer-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; }
     .timer-display { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -99,12 +108,13 @@
   </style>
 </head>
 <body>
-<header><h1>Planner</h1><button id="todaybtn" hidden>Today</button><button id="reflectbtn" hidden>Reflect</button><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
+<header><h1>Planner</h1><button id="todaybtn" hidden>Today</button><button id="logbtn" hidden>Log time</button><button id="reflectbtn" hidden>Reflect</button><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
 <div id="auth"></div>
 
 <main id="app" hidden>
   <section id="morning"></section>
   <section id="calendar"></section>
+  <section id="logtime"></section>
   <section id="reflect"></section>
   <section id="stats"></section>
   <section id="focus"></section>
@@ -127,6 +137,7 @@
   import { createCalendar } from './js/calendar.js';
   import { createReflect } from './js/reflect.js';
   import { createMorning } from './js/morning.js';
+  import { createLogTime } from './js/logtime.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
@@ -138,11 +149,15 @@
   let courses = [];
   let tasks = [];
   let settings = null;          // your row in the settings table (null = defaults)
+  let editingId = null;         // task open in the edit form
+  let confirmingDelete = false;
   const stats = createStats({ sb, esc, showError });
   const reflect = createReflect({ sb, esc, toast, showError });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
     getPauseCheckMin: () => settings?.pause_check_min ?? 15 });
+  const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
+    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); } });
   const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
     onChange: () => loadTasks() });
   const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
@@ -154,6 +169,7 @@
     $('#signout').hidden = true;
     $('#statsbtn').hidden = true;
     $('#reflectbtn').hidden = true;
+    $('#logbtn').hidden = true;
     $('#todaybtn').hidden = true;
     $('#auth').innerHTML = `
         <form id="signin">
@@ -177,6 +193,7 @@
     $('#signout').hidden = false;
     $('#statsbtn').hidden = false;
     $('#reflectbtn').hidden = false;
+    $('#logbtn').hidden = false;
     $('#todaybtn').hidden = false;
     const { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
     settings = settingsRow;
@@ -193,6 +210,7 @@
 
   $('#signout').onclick = () => sb.auth.signOut();
   $('#reflectbtn').onclick = () => reflect.toggle();
+  $('#logbtn').onclick = () => logtime.toggle();
   $('#todaybtn').onclick = () => morning.toggle();
   $('#statsbtn').onclick = async () => { $('#statsbtn').textContent = (await stats.toggle()) ? 'Hide stats' : 'Stats'; };
   sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
@@ -287,7 +305,7 @@
   // ---------- task list ----------
   async function loadTasks() {
     const { data, error } = await sb.from('tasks')
-            .select('id, title, course_id, due_at, importance, estimate_min, estimate_source, units, type, status, courses(name)')
+            .select('id, title, course_id, due_at, importance, estimate_min, remaining_min, estimate_source, units, type, status, courses(name)')
             .not('status', 'in', '(done,dropped)');
     if (error) return showError(error);
     tasks = data.sort((a, b) =>
@@ -317,17 +335,89 @@
         <ul>${groups[g].map((t) => {
       const meta = [t.courses?.name, fmtDue(t.due_at), t.estimate_min && '~' + fmtMin(t.estimate_min),
         t.units && `${t.units} problems`, t.importance !== 'should' && t.importance].filter(Boolean);
+      if (t.id === editingId) return `<li class="t-edit">${editorHtml(t)}</li>`;
       return `<li>
             <input type="checkbox" data-id="${t.id}" aria-label="Mark done">
-            <div><div class="${t.importance === 'must' ? 'must' : ''}">${esc(t.title)}</div>
+            <div><div class="t-title${t.importance === 'must' ? ' must' : ''}" data-edit="${t.id}" title="Click to edit">${esc(t.title)}</div>
                  <div class="meta">${meta.map(esc).join(' · ')}</div></div>
             <button class="start" data-start="${t.id}" title="Start a focus session">▶</button>
           </li>`;
     }).join('')}</ul>`).join('');
     $('#list').innerHTML = html || '<p class="hint">Nothing on the list. Add something above.</p>';
+    if (editingId) wireEditor();
+  }
+
+  // ---------- edit a task (click its title) ----------
+  const pad = (n) => String(n).padStart(2, '0');
+  function editorHtml(t) {
+    const d = t.due_at ? new Date(t.due_at) : null;
+    const date = d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : '';
+    const time = d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
+    const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
+    return `<form id="t-edit" class="focus-form t-editform">
+        <label class="wide">Title <input id="e-title" value="${esc(t.title)}" required></label>
+        <label>Course <select id="e-course">${opt('', 'None', t.course_id ?? '')}${courses.map((c) => opt(c.id, c.name, t.course_id)).join('')}</select></label>
+        <label>Due date <input id="e-date" type="date" value="${date}"></label>
+        <label>Due time <input id="e-time" type="time" value="${time}"></label>
+        <label>Estimate (min) <input id="e-est" type="number" min="1" value="${t.estimate_min ?? ''}"></label>
+        <label>Problems <input id="e-units" type="number" min="1" value="${t.units ?? ''}"></label>
+        <label>Importance <select id="e-imp">${opt('must', 'Must', t.importance)}${opt('should', 'Should', t.importance)}${opt('could', 'Could', t.importance)}</select></label>
+        <div class="focus-btns">
+          ${confirmingDelete
+            ? `<span class="hint">Delete this task?</span><button type="button" id="e-del-yes" class="danger">Yes, delete</button><button type="button" id="e-del-no">No</button>`
+            : `<button type="button" id="e-del">Delete</button><button type="button" id="e-cancel">Cancel</button><button class="primary">Save</button>`}
+        </div>
+      </form>`;
+  }
+
+  function wireEditor() {
+    const t = tasks.find((x) => x.id === editingId);
+    if (!t) { editingId = null; return; }
+    const close = () => { editingId = null; confirmingDelete = false; renderList(); };
+    $('#e-title')?.focus();
+    $('#e-cancel')?.addEventListener('click', close);
+    $('#e-del')?.addEventListener('click', () => { confirmingDelete = true; renderList(); });
+    $('#e-del-no')?.addEventListener('click', () => { confirmingDelete = false; renderList(); });
+    $('#e-del-yes')?.addEventListener('click', () => deleteTask(t));
+    $('#t-edit').onsubmit = async (e) => {
+      e.preventDefault();
+      const date = $('#e-date').value, time = $('#e-time').value;
+      const est = parseInt($('#e-est').value, 10) || null;
+      const upd = {
+        title: $('#e-title').value.trim() || t.title,
+        course_id: $('#e-course').value || null,
+        due_at: date ? new Date(`${date}T${time || '23:59'}`).toISOString() : null,
+        units: parseInt($('#e-units').value, 10) || null,
+        importance: $('#e-imp').value,
+      };
+      if (est !== t.estimate_min) Object.assign(upd, { estimate_min: est, remaining_min: est, estimate_source: est ? 'manual' : 'default' });
+      const { error } = await sb.from('tasks').update(upd).eq('id', t.id);
+      if (error) return showError(error);
+      editingId = null; confirmingDelete = false;
+      await loadTasks();
+      morning.refresh();
+      toast(`Saved "${upd.title}"`);
+    };
+  }
+
+  async function deleteTask(t) {
+    // take its accepted blocks off the Planner calendar first; the database removes the block rows with the task
+    const { data: blocks } = await sb.from('time_blocks').select('id, google_event_id').eq('task_id', t.id).not('google_event_id', 'is', null);
+    if (blocks?.length) {
+      try { await calendar.syncBlocks(blocks.map((b) => ({ key: b.id, remove: true, eventId: b.google_event_id }))); }
+      catch (e) { toast('Deleted, but some calendar blocks may need removing by hand.'); }
+    }
+    const { error } = await sb.from('tasks').delete().eq('id', t.id);
+    if (error) return showError(error);
+    editingId = null; confirmingDelete = false;
+    await loadTasks();
+    morning.refresh();
+    toast(`Deleted "${t.title}"`);
   }
 
   $('#list').addEventListener('click', (e) => {
+    const editId = e.target.closest('[data-edit]')?.dataset.edit;
+    if (editId) { editingId = editId; confirmingDelete = false; renderList(); return; }
     const id = e.target.closest('[data-start]')?.dataset.start;
     if (!id) return;
     focus.openSetup(tasks.find((t) => t.id === id));
@@ -335,7 +425,7 @@
   });
 
   $('#list').addEventListener('change', async (e) => {
-    if (e.target.type !== 'checkbox') return;
+    if (e.target.type !== 'checkbox' || !e.target.dataset.id) return;
     const id = e.target.dataset.id;
     const t = tasks.find((x) => x.id === id);
     const { error } = await sb.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).eq('id', id);
@@ -350,8 +440,8 @@
   // ---------- toast ----------
   let toastTimer;
   function toast(msg, onUndo) {
-    $('#toastmsg').textContent = msg;
     $('#toast').style.display = 'flex';
+    $('#toastmsg').textContent = msg;
     $('#undo').style.display = onUndo ? '' : 'none';
     $('#undo').onclick = async () => { $('#toast').style.display = 'none'; await onUndo(); };
     clearTimeout(toastTimer);
