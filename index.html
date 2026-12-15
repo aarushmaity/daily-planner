@@ -81,6 +81,8 @@
   import { createToday, greeting } from './js/today.js';
   import { createWeek } from './js/week.js';
   import { createReminders } from './js/reminders.js';
+  import { shouldPlay, loadRecap, playSunrise } from './js/sunrise.js';
+  import { subjectOf } from './js/subjects.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
@@ -141,6 +143,11 @@
     $('#signout').hidden = false;
     $('#tabs').hidden = false;
     showTab('today');
+    // the morning animation plays over the page while Today loads underneath it
+    const todayKey = new Date().toLocaleDateString('en-CA');
+    if (shouldPlay(todayKey)) {
+      try { const recap = await loadRecap(sb, subjectOf); playSunrise(recap, todayKey); } catch (e) { console.warn('morning animation skipped', e); }
+    }
     const { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
     settings = settingsRow;
     const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');

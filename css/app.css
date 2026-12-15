@@ -458,6 +458,46 @@ li.t-edit { display: block; padding: 0; margin: 8px 0; border: 0; background: no
 .wk-hint { margin: 0; }
 @media (max-width: 1099px) { #week { height: auto; } .wk-days { grid-template-columns: repeat(2, 1fr) !important; } .wk-strips { flex-direction: column; } }
 
+/* ---------- the morning animation (doc R, step 6) ---------- */
+#sunrise { position: fixed; inset: 0; z-index: 90; overflow: hidden; cursor: pointer; transition: opacity .25s; }
+#sunrise.gone { opacity: 0; }
+#sunrise canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#sunrise .sr-paper { position: absolute; inset: 0; pointer-events: none; opacity: 0; background-color: var(--bg); background-image: repeating-linear-gradient(0deg, transparent 0 31px, rgba(160,140,110,.12) 31px 32px); }
+#sunrise .sr-stage { position: absolute; left: 50%; top: 50%; height: 900px; transform-origin: 0 0; }
+#sunrise .a { position: absolute; will-change: transform, opacity; visibility: hidden; }
+#sunrise .sr-card { background: var(--card); border: 1.5px solid var(--ink); border-radius: 18px; box-shadow: 0 3px 0 var(--ink); }
+#sunrise .sr-sub { font: 600 15px Quicksand, sans-serif; color: var(--muted); white-space: nowrap; }
+#sunrise .rc { padding: 16px 18px; }
+#sunrise .rc h3 { margin: 0 0 4px; font: 700 15px Quicksand, sans-serif; display: flex; justify-content: space-between; color: var(--ink); text-transform: none; letter-spacing: 0; }
+#sunrise .rc h3 span { font: 600 12.5px Outfit, sans-serif; color: var(--muted); }
+#sunrise .rc-row { display: flex; gap: 18px; align-items: center; margin-top: 16px; }
+#sunrise .rc-ph { width: 84px; height: 84px; border: 2px dashed #B9AE9E; border-radius: 50%; flex: none; }
+#sunrise .rc-big { font: 700 22px Quicksand, sans-serif; }
+#sunrise .muted { color: var(--muted); font-size: 13.5px; }
+#sunrise .hand { margin-top: 14px; font: 500 26px/1.15 Caveat, cursive; color: #2F3E5C; }
+#sunrise .stamp { position: relative; background: rgba(255,253,248,.6); }
+#sunrise .sr-hint { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font: 600 12.5px Quicksand, sans-serif; color: rgba(255,244,226,.6); pointer-events: none; animation: sr-hint 6s forwards; }
+@keyframes sr-hint { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+/* Today waits under the animation, then rises into place: the plan card from the bottom with its parts one by one,
+   the right column after it, the tabs dropping in from the top */
+body.sunrise-wait #tabs, body.sunrise-wait #signout, body.sunrise-wait .greet, body.sunrise-wait #t-plan, body.sunrise-wait aside.right > * { visibility: hidden; }
+body.sunrise-rise #t-plan { animation: sr-up 1s cubic-bezier(.2,.8,.2,1) both; }
+body.sunrise-rise #t-plan .pintro, body.sunrise-rise #t-plan .psec, body.sunrise-rise #t-plan .lrow, body.sunrise-rise #t-plan .prep > div:last-child,
+body.sunrise-rise #t-plan .plan-head, body.sunrise-rise #t-plan #t-rows > * { animation: sr-in .5s cubic-bezier(.2,.8,.2,1) both; animation-delay: .55s; }
+body.sunrise-rise #t-plan .psec { animation-delay: .7s; }
+body.sunrise-rise #t-plan .psec + .psec, body.sunrise-rise #t-plan .lrow:nth-child(2) { animation-delay: .85s; }
+body.sunrise-rise #t-plan .prep > div:last-child { animation-delay: 1s; }
+body.sunrise-rise aside.right > * { animation: sr-up .9s cubic-bezier(.2,.8,.2,1) both; }
+body.sunrise-rise aside.right > :nth-child(1) { animation-delay: .35s; }
+body.sunrise-rise aside.right > :nth-child(2) { animation-delay: .42s; }
+body.sunrise-rise aside.right > :nth-child(3) { animation-delay: .49s; }
+body.sunrise-rise aside.right > :nth-child(4) { animation-delay: .56s; }
+body.sunrise-rise aside.right > :nth-child(n+5) { animation-delay: .63s; }
+body.sunrise-rise #tabs, body.sunrise-rise #signout { animation: sr-down .8s cubic-bezier(.2,.8,.2,1) .3s both; }
+@keyframes sr-up { from { transform: translateY(105vh); } to { transform: none; } }
+@keyframes sr-down { from { transform: translateY(-140px); } to { transform: none; } }
+@keyframes sr-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
 /* ---------- event reminders (doc P): a card-style banner at the top of any screen ---------- */
 #remind { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 70; width: min(640px, calc(100vw - 24px)); }
 .rm-card { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 16px; background: var(--card); border: 1.5px solid var(--ink);
