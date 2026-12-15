@@ -30,6 +30,7 @@
     --warn: var(--warn-bg);
 }
 
+[hidden] { display: none !important; }   /* anything marked hidden stays hidden, whatever display a class gives it */
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
