@@ -10,7 +10,7 @@ const PROMPTS = [
     ['tomorrow_first', 'First thing tomorrow (when, where, what)'],
 ];
 
-export function createReflect({ sb, esc, toast, showError }) {
+export function createReflect({ sb, esc, toast, showError, onClose }) {
     const root = document.getElementById('reflect');
     let open = false;
 
@@ -71,12 +71,11 @@ export function createReflect({ sb, esc, toast, showError }) {
         a.click(); URL.revokeObjectURL(a.href);
     }
 
-    function close() { open = false; root.innerHTML = ''; document.getElementById('reflectbtn').textContent = 'Reflect'; }
+    function close() { open = false; root.innerHTML = ''; onClose?.(); }
 
     async function toggle() {
         if (open) { close(); return; }
         open = true;
-        document.getElementById('reflectbtn').textContent = 'Close reflection';
         await render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }

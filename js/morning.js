@@ -267,7 +267,8 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
 
     async function toggle() {
         open = !open;
-        document.getElementById('todaybtn').textContent = open ? 'Close today' : 'Today';
+        const btn = document.getElementById('todaybtn');
+        if (btn) btn.textContent = open ? 'Hide plan' : 'Plan my day';
         if (!open) { root.innerHTML = ''; return; }
         root.innerHTML = '<p class="hint">Planning your day…</p>';
         await reload();

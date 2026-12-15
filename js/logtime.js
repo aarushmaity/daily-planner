@@ -6,9 +6,8 @@
 const pad = (n) => String(n).padStart(2, '0');
 const dateKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export function createLogTime({ sb, esc, toast, showError, getTasks, getCourses, onChange }) {
+export function createLogTime({ sb, esc, toast, showError, getTasks, getCourses, onChange, onClose }) {
     const root = document.getElementById('logtime');
-    const btn = document.getElementById('logbtn');
     let open = false;
 
     function render() {
@@ -80,12 +79,11 @@ export function createLogTime({ sb, esc, toast, showError, getTasks, getCourses,
         };
     }
 
-    function close() { open = false; root.innerHTML = ''; btn.textContent = 'Log time'; }
+    function close() { open = false; root.innerHTML = ''; onClose?.(); }
 
     function toggle() {
         if (open) { close(); return; }
         open = true;
-        btn.textContent = 'Close log';
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
