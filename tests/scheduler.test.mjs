@@ -56,3 +56,18 @@ test('a planned day in the past no longer holds a task back', () => {
     assert.equal(waitsForPlannedDay(t, now), false);
     assert.equal(plannedForToday(t, now), false);
 });
+
+test('no block shorter than 15 min, unless the whole task is that small', () => {
+    const events = [{ start: new Date('2026-12-15T15:20:00'), end: new Date('2026-12-15T15:30:00'), allDay: false, free: false }];
+    const r = planDay({ tasks: [T('a', { estimate_min: 40 }), T('tiny', { estimate_min: 10, due_at: due(0) })], events, mustDoIds: ['a'], now, ratio: 1 });
+    for (const b of r.blocks) {
+        const len = (b.end - b.start) / 60000;
+        assert.ok(len >= 15 || b.task.id === 'tiny', `${b.task.id} got a ${len}-min block`);
+    }
+});
+
+test('a few minutes left after today\'s accepted blocks is close enough', () => {
+    const accepted = [{ task_id: 'a', starts_at: '2026-12-15T15:00:00', ends_at: '2026-12-15T15:30:00' }];
+    const r = planDay({ tasks: [T('a', { estimate_min: 38, due_at: due(1) })], accepted, now, ratio: 1 });
+    assert.deepEqual(order(r), []);
+});

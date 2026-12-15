@@ -147,6 +147,7 @@ export function planDay(o) {
         const doneToday = accepted.filter((b) => b.task_id === task.id).reduce((n, b) => n + (b.end - b.start) / MIN, 0);
         let need = needMinutes(task, o.ratio || 1) - doneToday;
         if (need <= 0) continue;
+        if (doneToday > 0 && need < cfg.minChunk) continue;            // a few minutes short after today's blocks is close enough
         const firstNeed = need;
         let guard = 0;
         while (need >= Math.min(cfg.minChunk, firstNeed) && guard++ < 20) {   // no stray fragments under 15 min
@@ -158,7 +159,8 @@ export function planDay(o) {
                 if (run >= cfg.maxBlock) start += cfg.breakMin * MIN;          // breather after a long stretch
                 const room = (b - start) / MIN;
                 const allowed = Math.min(need, cfg.maxBlock - (run >= cfg.maxBlock ? 0 : run), room);
-                if (allowed >= Math.min(cfg.minChunk, need)) { put = { start, len: Math.floor(allowed) }; break; }
+                // no block shorter than the minimum, unless the whole task is that small
+                if (allowed >= cfg.minChunk || (allowed >= need && firstNeed < cfg.minChunk)) { put = { start, len: Math.floor(allowed) }; break; }
             }
             if (!put) break;
             placed.push({ task_id: task.id, start: new Date(put.start), end: new Date(put.start + put.len * MIN), task });

@@ -1,14 +1,15 @@
-// Morning view (spec L, approved 2026-12-07): yesterday's "first thing" line, 3 must-dos,
-// today's calendar, proposed blocks you accept/move/skip, capacity, what doesn't fit, and a class-time list.
-// Accepted blocks are saved to time_blocks and mirrored one-way to the app's own "Planner" Google calendar.
+// Morning flow, part A (doc R): the decisions, inside Today's plan card.
+//  1. "Before we begin": leftovers from yesterday (Today / Not today / Drop) and up to 3 must-dos.
+//  2. "Plan your afternoon": a timeline you can edit. Suggestions come from the scheduler; drag to move,
+//     drag the bottom edge to resize, click to select then Edit, drag from "Doesn't fit yet" to add.
+//     Accept writes the blocks to time_blocks and the Planner Google calendar.
+// The sunrise animation (part B) comes later; this is the same flow without it.
 
-import { planDay, personalRatio, classTimeList, score, DEFAULTS, waitsForPlannedDay } from './scheduler.js';
+import { planDay, personalRatio, needMinutes, score, DEFAULTS, waitsForPlannedDay } from './scheduler.js';
+import { subjectOf, iconSvg, colorsOf } from './subjects.js';
 
 const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');
-const hm = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-const toHHMM = (d) => { const x = new Date(d); return `${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
-const fromHHMM = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d; };
-const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
+const MIN = 60000;
 
 // settings row → scheduler options (time columns come back as "HH:MM:SS")
 export function schedulerSettings(row) {
@@ -21,260 +22,518 @@ export function schedulerSettings(row) {
     return { ...DEFAULTS, ...o };
 }
 
+const hhmmToMin = (s) => { const [h, m] = String(s).split(':').map(Number); return h * 60 + (m || 0); };
+const minOfDay = (d) => { const x = new Date(d); return x.getHours() * 60 + x.getMinutes(); };
+const atMin = (m) => { const d = new Date(); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; };
+const fmt = (m) => { const h = Math.floor(m / 60), mm = m % 60, h12 = ((h + 11) % 12) + 1; return `${h12}:${String(mm).padStart(2, '0')}`; };
+const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`);
+const TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5"/></svg>';
+
 export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings, onChange }) {
     const root = document.getElementById('morning');
     let open = false;
-    let st = null;            // loaded data for the current render
+    let st = null;          // loaded data
+    let stage = 'prep';     // 'prep' | 'timeline'
+    let choices = {};       // leftover task id → 'today' | 'later' | 'drop'
+    let picks = [];         // must-do ids
+    let summary = '';       // the folded strip after prep
+    // timeline state
+    let blocks = [], uid = 0, selected = null, editing = null, dirty = false;
+    let cfg, START, END, LAST, SNAP = 5, MINB, MAXB, RANGE, busy = [];
 
+    // ---------- data ----------
     async function load() {
         const today = dayKey();
         const y = new Date(); y.setDate(y.getDate() - 1);
-        const [tasksR, blocksR, planR, reflR, sessR, events] = await Promise.all([
-            sb.from('tasks').select('id, title, due_at, importance, estimate_min, remaining_min, estimate_source, type, status, snoozed_until, courses(name, area)')
+        const [tasksR, blocksR, yBlocksR, planR, reflR, sessR, events] = await Promise.all([
+            sb.from('tasks').select('id, title, due_at, importance, estimate_min, remaining_min, estimate_source, type, status, snoozed_until, course_id, courses(name, aliases, area)')
                 .not('status', 'in', '(done,dropped)'),
-            sb.from('time_blocks').select('id, task_id, starts_at, ends_at, state, google_event_id, tasks(title, status, courses(name))').eq('day', today).order('starts_at'),
+            sb.from('time_blocks').select('id, task_id, starts_at, ends_at, state, google_event_id, tasks(id, title, due_at, importance, estimate_min, remaining_min, estimate_source, type, status, snoozed_until, course_id, courses(name, aliases, area))').eq('day', today).neq('state', 'skipped').order('starts_at'),
+            sb.from('time_blocks').select('task_id, state').eq('day', dayKey(y)).eq('state', 'accepted'),
             sb.from('daily_plans').select('must_do_ids').eq('day', today).maybeSingle(),
             sb.from('daily_reflections').select('tomorrow_first').eq('day', dayKey(y)).maybeSingle(),
             sb.from('focus_sessions').select('outcome, gut_estimate_min, actual_min').not('ended_at', 'is', null),
             calendar.fetchToday().catch(() => undefined),            // undefined = error, null = not connected
         ]);
-        for (const r of [tasksR, blocksR, planR, reflR, sessR]) if (r.error) throw r.error;
-        const tasks = tasksR.data.map((t) => ({ ...t, courseName: t.courses?.name, area: t.courses?.area }));
+        for (const r of [tasksR, blocksR, yBlocksR, planR, reflR, sessR]) if (r.error) throw r.error;
+        const shape = (t) => ({ ...t, courseName: t.courses?.name, area: t.courses?.area, subj: subjectOf(t.courses) });
+        const tasks = tasksR.data.map(shape);
+        const byId = Object.fromEntries(tasks.map((t) => [t.id, t]));
+        blocksR.data.forEach((b) => { if (b.tasks && !byId[b.task_id]) byId[b.task_id] = shape(b.tasks); });   // stamped blocks of finished tasks
+        const ratio = personalRatio(sessR.data);
+        // leftovers: blocks you planned yesterday and didn't stamp, for tasks still open (once each)
+        const leftIds = [...new Set(yBlocksR.data.map((b) => b.task_id))].filter((id) => byId[id] && !(byId[id].snoozed_until && byId[id].snoozed_until >= today));
         st = {
-            tasks,
-            blocks: blocksR.data.filter((b) => b.state !== 'skipped'),   // stamped (done) blocks still hold their time
-            plan: planR.data,                       // null = must-dos not picked yet today
+            tasks, byId, ratio,
+            saved: blocksR.data,
+            plan: planR.data,
             firstThing: reflR.data?.tomorrow_first,
-            ratio: personalRatio(sessR.data),
             events,
+            leftovers: leftIds.map((id) => byId[id]),
             settings: schedulerSettings(getSettings()),
         };
     }
 
-    function compute() {
-        return planDay({
-            tasks: st.tasks,
-            events: st.events || [],
-            accepted: st.blocks,
-            mustDoIds: st.plan?.must_do_ids || [],
-            now: new Date(),
-            settings: st.settings,
-            ratio: st.ratio.ratio,
-        });
-    }
-
-    const taskLine = (t) => [t.courseName, t.due_at && `due ${fmtDue(t.due_at)}`, t.importance !== 'should' && t.importance]
-        .filter(Boolean).map(esc).join(' · ');
-
-    function render() {
-        const now = new Date();
-        const plan = compute();
-        const mustDo = st.plan?.must_do_ids || [];
-        const byId = Object.fromEntries(st.tasks.map((t) => [t.id, t]));
-
-        // 1. yesterday's line
-        const first = st.firstThing ? `<p class="m-first">First thing (from last night): <strong>${esc(st.firstThing)}</strong></p>` : '';
-
-        // 2. must-dos: pick up to 3, or show the picks
-        let mustHtml;
-        if (!st.plan) {
-            const candidates = st.tasks.filter((t) => !waitsForPlannedDay(t, now))
-                .sort((a, b) => score(b, now) - score(a, now)).slice(0, 8);
-            mustHtml = candidates.length ? `
-        <div class="m-section"><h4>Pick up to 3 must-dos</h4>
-          <form id="m-must">${candidates.map((t) => `
-            <label class="m-pick"><input type="checkbox" value="${t.id}"> ${esc(t.title)} <span class="meta">${taskLine(t)}</span></label>`).join('')}
-            <div class="focus-btns"><button type="button" id="m-must-skip">No must-dos today</button><button class="primary">Set must-dos</button></div>
-          </form></div>` : '';
-        } else {
-            const picks = mustDo.map((id) => byId[id]).filter(Boolean);
-            mustHtml = `<div class="m-section"><h4>Must-dos <button type="button" class="linkish" id="m-must-change">change</button></h4>
-        ${picks.length ? picks.map((t, i) => `<div class="m-must">${i + 1}. ${esc(t.title)} <span class="meta">${taskLine(t)}</span></div>`).join('')
-                : '<p class="hint">None picked, so tasks are planned by due date and importance.</p>'}</div>`;
-        }
-
-        // 3. calendar
-        let calHtml;
-        if (st.events === null) calHtml = '<p class="hint">Google Calendar isn\'t connected, so blocks only avoid each other, not your events.</p>';
-        else if (st.events === undefined) calHtml = '<p class="hint">Couldn\'t load your calendar just now; blocks below ignore it.</p>';
-        else {
-            const allDay = st.events.filter((e) => e.allDay), timed = st.events.filter((e) => !e.allDay);
-            calHtml = (allDay.length || timed.length) ? `<ul class="cal-list">
-          ${allDay.map((e) => `<li><span class="cal-time">All day</span> ${esc(e.title)}</li>`).join('')}
-          ${timed.map((e) => `<li${e.free ? ' class="cal-free"' : ''}><span class="cal-time">${hm(e.start)}–${hm(e.end)}</span> ${esc(e.title)}</li>`).join('')}
-        </ul>` : '<p class="hint">Nothing on your calendar today.</p>';
-        }
-
-        // 4. capacity
-        const pct = plan.freeMin ? Math.min(100, Math.round((plan.plannedMin / plan.freeMin) * 100)) : 0;
-        const capHtml = plan.freeMin
-            ? `<div class="m-cap"><div class="m-cap-bar"><div style="width:${pct}%"></div></div>
-          <span>${mins(plan.plannedMin)} planned of ${mins(plan.freeMin)} free · ${hm(plan.window.from)}–${hm(plan.window.cutoff)}</span></div>`
-            : `<p class="hint">No free time left before ${hm(plan.window.cutoff)}.</p>`;
-
-        // 5. blocks: accepted + proposed, in time order
-        const rows = [
-            ...st.blocks.map((b) => ({ kind: 'accepted', id: b.id, start: new Date(b.starts_at), end: new Date(b.ends_at),
-                title: b.tasks?.title ?? '(deleted task)', meta: b.tasks?.courses?.name ?? '', done: b.tasks?.status === 'done' })),
-            ...plan.blocks.map((b, i) => ({ kind: 'proposed', i, start: b.start, end: b.end, title: b.task.title,
-                meta: taskLine(b.task), must: mustDo.includes(b.task.id) })),
-        ].sort((a, b) => a.start - b.start);
-        const blockHtml = rows.length ? `<ul class="m-blocks">${rows.map((r) => `
-        <li class="m-${r.kind}${r.done ? ' m-done' : ''}">
-          <span class="m-time">${hm(r.start)}–${hm(r.end)}</span>
-          <div><div>${r.kind === 'accepted' ? '✓ ' : ''}${esc(r.title)}${r.must ? ' <span class="chip">must-do</span>' : ''}</div>
-               <div class="meta">${r.meta} · ${mins(Math.round((r.end - r.start) / 60000))}</div></div>
-          <span class="m-acts">${r.kind === 'proposed'
-                ? `<button data-a="accept" data-i="${r.i}">Accept</button><button data-a="move" data-i="${r.i}">Move</button><button data-a="skip" data-i="${r.i}">Not today</button>`
-                : `<button data-a="amove" data-id="${r.id}">Move</button><button data-a="remove" data-id="${r.id}">Remove</button>`}</span>
-        </li>`).join('')}</ul>
-        ${plan.blocks.length ? '<div class="focus-btns"><button class="primary" id="m-accept-all">Accept all</button></div>' : ''}`
-            : '<p class="hint">Nothing to plan right now.</p>';
-
-        // 6. doesn't fit
-        const misses = plan.unscheduled.length ? `<div class="m-section"><h4>Doesn't fit today</h4>
-        ${plan.unscheduled.map((u) => `<div class="m-miss">${esc(u.task.title)} <span class="meta">${mins(u.minutes)} short · ${taskLine(u.task)}</span>
-          <button data-a="snooze" data-task="${u.task.id}">Not today</button></div>`).join('')}</div>` : '';
-
-        // 7. class time
-        const planned = new Set([...plan.blocks.map((b) => b.task.id), ...st.blocks.map((b) => b.task_id)]);
-        const cls = classTimeList(st.tasks, now, st.ratio.ratio, planned);
-        const clsHtml = cls.length ? `<div class="m-section"><h4>If you get class time</h4>
-        ${cls.map((x) => `<div class="m-cls">${esc(x.task.title)} <span class="meta">~${mins(x.minutes)}${x.build ? ' · Fin Mgmt only' : ''}${x.task.courseName ? ' · ' + esc(x.task.courseName) : ''}</span></div>`).join('')}</div>` : '';
-
-        root.innerHTML = `<div class="stats-card morning">
-        <div class="stats-head"><strong>Today · ${now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</strong>
-          <span><button type="button" id="m-replan">Re-plan</button> <button type="button" id="m-close">Close</button></span></div>
-        ${first}${mustHtml}
-        <div class="m-section"><h4>Calendar</h4>${calHtml}</div>
-        <div class="m-section"><h4>Plan</h4>${capHtml}${blockHtml}</div>
-        ${misses}${clsHtml}
-        <p class="hint">Times use your estimates × ${st.ratio.ratio.toFixed(2)} (your actual ÷ guess so far, from ${st.ratio.n} finished session${st.ratio.n === 1 ? '' : 's'}).</p>
-      </div>`;
-        wire(plan);
-    }
-
-    function wire(plan) {
-        root.querySelector('#m-close').onclick = () => toggle();
-        root.querySelector('#m-replan').onclick = () => reload();
-        const must = root.querySelector('#m-must');
-        if (must) {
-            must.addEventListener('change', (e) => {
-                const boxes = [...must.querySelectorAll('input:checked')];
-                if (boxes.length > 3) { e.target.checked = false; toast('Up to 3 must-dos.'); }
-            });
-            must.onsubmit = (e) => { e.preventDefault(); saveMustDos([...must.querySelectorAll('input:checked')].map((b) => b.value)); };
-            root.querySelector('#m-must-skip').onclick = () => saveMustDos([]);
-        }
-        root.querySelector('#m-must-change')?.addEventListener('click', async () => {
-            const { error } = await sb.from('daily_plans').delete().eq('day', dayKey());
-            if (error) return showError(error);
-            st.plan = null; render();
-        });
-        root.querySelector('#m-accept-all')?.addEventListener('click', () => accept(plan.blocks));
-        root.querySelectorAll('[data-a]').forEach((btn) => (btn.onclick = () => act(btn, plan)));
-    }
-
-    async function act(btn, plan) {
-        const a = btn.dataset.a;
-        const b = btn.dataset.i != null ? plan.blocks[+btn.dataset.i] : null;
-        if (a === 'accept') return accept([b]);
-        if (a === 'skip' || a === 'snooze') return snooze(b ? b.task.id : btn.dataset.task);
-        if (a === 'remove') return removeBlock(btn.dataset.id);
-        if (a === 'move' || a === 'amove') {
-            // swap the time label for a time picker; the block keeps its length
-            const li = btn.closest('li');
-            const start = a === 'move' ? b.start : new Date(st.blocks.find((x) => x.id === btn.dataset.id).starts_at);
-            const input = Object.assign(document.createElement('input'), { type: 'time', value: toHHMM(start), className: 'm-timepick' });
-            li.querySelector('.m-time').replaceWith(input);
-            input.focus();
-            input.onchange = () => {
-                const newStart = fromHHMM(input.value);
-                if (a === 'move') {
-                    const len = b.end - b.start;
-                    accept([{ ...b, start: newStart, end: new Date(+newStart + len) }]);        // moving a suggestion accepts it
-                } else moveBlock(btn.dataset.id, newStart);
-            };
-        }
-    }
-
-    async function saveMustDos(ids) {
-        const { error } = await sb.from('daily_plans').upsert({ day: dayKey(), must_do_ids: ids }, { onConflict: 'user_id,day' });
-        if (error) return showError(error);
-        st.plan = { must_do_ids: ids }; render();
-    }
-
-    // "Not today" plans the task for tomorrow (the planned day lives in snoozed_until)
-    async function snooze(taskId) {
-        const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-        const t = st.tasks.find((x) => x.id === taskId);
-        const prev = t?.snoozed_until ?? null;
-        const { error } = await sb.from('tasks').update({ snoozed_until: dayKey(tomorrow) }).eq('id', taskId);
-        if (error) return showError(error);
-        if (t) t.snoozed_until = dayKey(tomorrow);
-        toast(`"${t?.title ?? 'Task'}" planned for tomorrow`, async () => {
-            await sb.from('tasks').update({ snoozed_until: prev }).eq('id', taskId);
-            if (t) t.snoozed_until = prev;
-            render();
-        });
+    async function reload() {
+        try { await load(); } catch (e) { return showError(e); }
+        if (st.plan) { picks = st.plan.must_do_ids.filter((id) => st.byId[id]); stage = 'timeline'; summary = stripText(); startTimeline(); }
+        else { initPrep(); stage = 'prep'; }
         render();
     }
 
-    const calTitle = (title, course) => (course ? `${title} · ${course}` : title);
-
-    async function accept(blocks) {
-        if (!blocks.length) return;
-        const rows = blocks.map((b) => ({ task_id: b.task.id, day: dayKey(), starts_at: b.start.toISOString(), ends_at: b.end.toISOString(), state: 'accepted' }));
-        const { data, error } = await sb.from('time_blocks').insert(rows).select('id, task_id, starts_at, ends_at, state, google_event_id');
-        if (error) return showError(error);
-        const titles = Object.fromEntries(blocks.map((b) => [b.task.id, b.task]));
-        await sync(data.map((r) => ({ key: r.id, title: calTitle(titles[r.task_id].title, titles[r.task_id].courseName), start: r.starts_at, end: r.ends_at })));
-        await reload();
+    // ---------- 1. before we begin ----------
+    function initPrep() {
+        choices = Object.fromEntries(st.leftovers.map((t) => [t.id, 'today']));
+        if (!picks.length) {
+            const now = new Date();
+            picks = st.tasks.filter((t) => t.importance === 'must' && !waitsForPlannedDay(t, now)).sort((a, b) => score(b, now) - score(a, now)).slice(0, 3).map((t) => t.id);
+        }
     }
 
-    async function moveBlock(id, newStart) {
-        const b = st.blocks.find((x) => x.id === id);
-        const len = Date.parse(b.ends_at) - Date.parse(b.starts_at);
-        const upd = { starts_at: newStart.toISOString(), ends_at: new Date(+newStart + len).toISOString() };
-        const { error } = await sb.from('time_blocks').update(upd).eq('id', id);
-        if (error) return showError(error);
-        await sync([{ key: id, title: calTitle(b.tasks?.title ?? 'Planner block', b.tasks?.courses?.name), start: upd.starts_at, end: upd.ends_at, eventId: b.google_event_id }]);
-        await reload();
+    function mustCandidates() {
+        const now = new Date();
+        const dropped = new Set(Object.entries(choices).filter(([, v]) => v !== 'today').map(([k]) => k));
+        const list = st.tasks.filter((t) => !dropped.has(t.id) && !waitsForPlannedDay(t, now)).sort((a, b) => score(b, now) - score(a, now));
+        const top = list.slice(0, 8);
+        picks.forEach((id) => { if (!top.some((t) => t.id === id) && st.byId[id] && !dropped.has(id)) top.push(st.byId[id]); });
+        return top;
     }
 
-    async function removeBlock(id) {
-        const b = st.blocks.find((x) => x.id === id);
-        if (b?.google_event_id) await sync([{ key: id, remove: true, eventId: b.google_event_id }]);
-        const { error } = await sb.from('time_blocks').delete().eq('id', id);
-        if (error) return showError(error);
-        await reload();
+    const dotI = (t, sz = 26) => { const c = colorsOf(t.subj); return `<span class="dt" style="background:${c.dot};color:${c.ink};width:${sz}px;height:${sz}px">${iconSvg(t.subj, c.ink)}</span>`; };
+    const dueText = (t) => (t.due_at ? `due ${fmtDue(t.due_at)}` : 'no date');
+
+    function prepHtml() {
+        const left = st.leftovers;
+        const seg = (t, v, label) => `<button type="button" class="${choices[t.id] === v ? 'on' : ''}${v === 'drop' ? ' drop' : ''}" data-left="${t.id}" data-v="${v}" aria-pressed="${choices[t.id] === v}">${label}</button>`;
+        const cands = mustCandidates();
+        picks = picks.filter((id) => cands.some((t) => t.id === id));
+        return `<div class="prep">
+          <div class="pintro"><div class="pt">Before we begin</div><div class="ps">Two quick decisions, then we'll lay out your afternoon.</div>
+            ${st.firstThing ? `<div class="first">First thing, from last night: <span>${esc(st.firstThing)}</span></div>` : ''}</div>
+          ${left.length ? `<div class="psec"><div class="ph">Didn't get to these <span>from before today · no rush, just decide</span></div>
+            ${left.map((t) => `<div class="lrow">${dotI(t)}<div><div class="tt">${esc(t.title)}</div><div class="ss">${esc(dueText(t))}</div></div>
+              <span class="pseg" role="group" aria-label="${esc(t.title)}">${seg(t, 'today', 'Today')}${seg(t, 'later', 'Not today')}${seg(t, 'drop', 'Drop')}</span></div>`).join('')}</div>` : ''}
+          <div class="psec"><div class="ph">Pick up to 3 must-dos <span>${picks.length} of 3</span></div>
+            <div class="mchips">${cands.length ? cands.map((t) => { const on = picks.includes(t.id); return `<button type="button" class="mc${on ? ' on' : ''}" data-pick="${t.id}" aria-pressed="${on}" style="--tint:${colorsOf(t.subj).tint}"${!on && picks.length >= 3 ? ' disabled' : ''}>${dotI(t, 24)}${esc(t.title)} <span class="du">${esc(dueText(t))}</span></button>`; }).join('') : '<p class="hint">Nothing open right now.</p>'}</div>
+            <div class="pnote">Suggested ones are already picked. Must-dos go first on the timeline and show at the top of Today.</div></div>
+          <div><button class="btn primary big" id="m-toplan" type="button">Plan my afternoon →</button></div>
+        </div>`;
+    }
+
+    function stripText() {
+        const names = picks.map((id) => st.byId[id]?.title).filter(Boolean);
+        const later = Object.values(choices).filter((v) => v === 'later').length, drop = Object.values(choices).filter((v) => v === 'drop').length;
+        return `<b>Must-dos:</b> ${names.length ? names.map(esc).join(', ') : 'none'}${later ? ` · ${later} planned for tomorrow` : ''}${drop ? ` · ${drop} dropped` : ''}`;
+    }
+
+    async function applyPrep() {
+        const today = dayKey(), tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+        const ups = [];
+        for (const [id, v] of Object.entries(choices)) {
+            const t = st.byId[id];
+            if (v === 'today') { ups.push(sb.from('tasks').update({ snoozed_until: today }).eq('id', id)); t.snoozed_until = today; }   // a kept leftover is planned for today
+            if (v === 'later') { ups.push(sb.from('tasks').update({ snoozed_until: dayKey(tomorrow) }).eq('id', id)); t.snoozed_until = dayKey(tomorrow); }
+            if (v === 'drop') ups.push(sb.from('tasks').update({ status: 'dropped' }).eq('id', id));
+        }
+        ups.push(sb.from('daily_plans').upsert({ day: today, must_do_ids: picks }, { onConflict: 'user_id,day' }));
+        const res = await Promise.all(ups);
+        const err = res.find((r) => r.error);
+        if (err) return showError(err.error);
+        const dropped = Object.entries(choices).filter(([, v]) => v === 'drop').map(([k]) => k);
+        if (dropped.length) {
+            st.tasks = st.tasks.filter((t) => !dropped.includes(t.id));
+            toast(`Dropped ${dropped.length === 1 ? `"${st.byId[dropped[0]].title}"` : `${dropped.length} tasks`}`, async () => {
+                await sb.from('tasks').update({ status: 'ready' }).in('id', dropped);
+                await reload(); onChange?.();
+            });
+        }
+        st.plan = { must_do_ids: picks };
+        summary = stripText();
+        stage = 'timeline';
+        startTimeline();
+        render();
+        onChange?.();
+    }
+
+    // ---------- 2. the timeline ----------
+    function startTimeline() {
+        cfg = st.settings;
+        const weekend = [0, 6].includes(new Date().getDay());
+        START = hhmmToMin(weekend ? cfg.weekendStart : cfg.weekdayStart);
+        END = hhmmToMin(cfg.cutoff);
+        st.saved.forEach((b) => { START = Math.min(START, Math.floor(minOfDay(b.starts_at) / 60) * 60); });
+        LAST = END - cfg.bufferMin; MINB = cfg.minChunk; MAXB = cfg.maxBlock; RANGE = END - START;
+        busy = (st.events || []).filter((e) => !e.allDay && !e.free).map((e) => ({ s: minOfDay(e.start), e: minOfDay(e.end) }));
+        suggest();
+    }
+
+    // saved (already accepted) blocks + the scheduler's suggestions around them
+    function suggest() {
+        blocks = st.saved.filter((b) => st.byId[b.task_id]).map((b) => ({
+            id: ++uid, dbId: b.id, eventId: b.google_event_id, task: b.task_id, s: minOfDay(b.starts_at), len: Math.round((Date.parse(b.ends_at) - Date.parse(b.starts_at)) / MIN),
+            done: b.state === 'done', orig: { s: minOfDay(b.starts_at), task: b.task_id },
+        }));
+        blocks.forEach((b) => { b.orig.len = b.len; });
+        const r = planDay({ tasks: st.tasks, events: st.events || [], accepted: st.saved, mustDoIds: picks, now: new Date(), settings: cfg, ratio: st.ratio.ratio });
+        r.blocks.forEach((b) => blocks.push({ id: ++uid, task: b.task.id, s: minOfDay(b.start), len: Math.round((b.end - b.start) / MIN) }));
+        st.pool = [...new Set([...picks, ...r.blocks.map((b) => b.task.id), ...r.unscheduled.map((u) => u.task.id), ...blocks.map((b) => b.task)])].filter((id) => st.byId[id]);
+        st.removed = [];
+        selected = editing = null;
+        dirty = false;
+    }
+
+    const est = (t) => needMinutes(t, st.ratio.ratio);
+    const scheduled = (tid) => blocks.filter((b) => b.task === tid).reduce((a, b) => a + b.len, 0);
+    const remaining = (t) => { const sc = scheduled(t.id), r = Math.max(0, est(t) - sc); return sc > 0 && r < MINB ? 0 : r; };
+    const pct = (m) => ((m - START) / RANGE) * 100 + '%';
+    const snap = (m) => Math.round(m / SNAP) * SNAP;
+    function clash(s, len, ignoreId) {
+        const e = s + len;
+        if (s < START || e > END) return true;
+        if (busy.some((v) => s < v.e && e > v.s)) return true;
+        return blocks.some((b) => b.id !== ignoreId && s < b.s + b.len && e > b.s);
+    }
+    function partsOf(b) {
+        const mine = blocks.filter((x) => x.task === b.task).sort((p, q) => p.s - q.s);
+        return mine.length > 1 ? ` (${mine.indexOf(b) + 1} of ${mine.length})` : '';
+    }
+    const paint = (t) => { const c = colorsOf(t?.subj); return `--tint:${c.tint};--dot:${c.dot};--ink2:${c.ink}`; };
+    function blockHTML(b) {
+        const t = st.byId[b.task] || { title: '(task)', subj: null };
+        return `<span class="ic">${iconSvg(t.subj, colorsOf(t.subj).ink)}</span><span class="tx"><div class="tt">${esc(t.title)}${partsOf(b)}${picks.includes(b.task) ? '<span class="must">must</span>' : ''}${b.done ? '<span class="must">done</span>' : ''}</div>
+          <div class="tm">${fmt(b.s)}–${fmt(b.s + b.len)} · ${b.len}m${t.due_at ? ' · ' + esc(dueText(t)) : ''}</div></span><span class="grip" data-grip></span>`;
+    }
+
+    function timelineHtml() {
+        const legend = `<span class="legend"><span><b style="background:#FCE4DE"></b>block</span><span><b style="border-style:dashed;background:#F1E9DB"></b>calendar</span><span><b style="border-style:dashed;background:rgba(241,233,219,.35)"></b>marked free</span></span>`;
+        const calNote = st.events === null ? '<div class="calnote">Google Calendar isn\'t connected, so blocks only avoid each other.</div>'
+            : st.events === undefined ? '<div class="calnote">Couldn\'t load your calendar just now; blocks below ignore it.</div>' : '';
+        return `<div class="pchead"><span class="pct">Plan your afternoon</span>${legend}</div>
+          <div class="strip">${summary}<button type="button" id="m-change">Change</button></div>
+          ${calNote}
+          <div class="pcgrid">
+            <div class="tlbody"><div class="hours" id="m-hours"></div><div class="track" id="m-track"></div></div>
+            <div class="side">
+              <div class="pcard cap"><h2>Planned <span class="muted" id="m-capfree"></span></h2><div class="n" id="m-capn"></div><div class="pbar"><i id="m-capbar"></i></div>
+                <div class="muted small">Free time leaves out calendar events and the last ${cfg.bufferMin} min before ${fmt(END)} PM.</div></div>
+              <div class="pcard nfc"><h2>Doesn't fit yet <span class="muted">drag onto the timeline</span></h2><div class="nf" id="m-nf"></div></div>
+              <div class="tips"><b>Drag</b> to move · <b>drag the bottom edge</b> to resize · <b>click</b>, then <b>Edit</b>. Selected: ↑ ↓ move · Shift + ↑ ↓ resize · Enter edit · Delete remove · Esc back.</div>
+              <div class="acc"><button class="btn primary big" id="m-accept" type="button">Accept all · start my day</button>
+                <div style="text-align:center"><button class="reset" id="m-reset" type="button">Reset to suggestions</button></div></div>
+            </div>
+          </div>`;
+    }
+
+    let track;
+    function drawStatic() {
+        track = root.querySelector('#m-track');
+        const hours = root.querySelector('#m-hours');
+        for (let m = START; m <= END; m += 30) {
+            track.insertAdjacentHTML('beforeend', `<div class="hl${m % 60 ? ' half' : ''}" style="top:${pct(m)}"></div>`);
+            if (!(m % 60)) hours.insertAdjacentHTML('beforeend', `<div style="top:${pct(m)}">${fmt(m).replace(':00', '')} ${m < 720 ? 'AM' : 'PM'}</div>`);
+        }
+        track.insertAdjacentHTML('beforeend', `<div class="lane"></div><div class="buffer" style="top:${pct(LAST)};height:${((END - LAST) / RANGE) * 100}%">buffer</div>`);
+        const nowM = minOfDay(new Date());
+        if (nowM > START && nowM < END) track.insertAdjacentHTML('beforeend', `<div class="past" style="height:${pct(nowM)}"></div><div class="nowline" style="top:${pct(nowM)}"><span>now</span></div>`);
+        for (const e of (st.events || []).filter((x) => !x.allDay)) {
+            const s = Math.max(START, minOfDay(e.start)), en = Math.min(END, minOfDay(e.end));
+            if (en <= s) continue;
+            track.insertAdjacentHTML('beforeend', `<div class="ev${e.free ? ' free' : ''}" style="top:${pct(s)};height:${((en - s) / RANGE) * 100}%" title="${esc(e.title)} ${fmt(s)}–${fmt(en)}${e.free ? ' (marked free)' : ''}">
+              <b>${esc(e.title)}</b><span>${fmt(s)}–${fmt(en)}</span>${e.free ? '<span class="tag">free</span>' : '<span class="tag">calendar</span>'}</div>`);
+        }
+    }
+    function placeEl(el, b) { el.style.top = pct(b.s); el.style.height = (b.len / RANGE) * 100 + '%'; el.style.setProperty('--h', el.style.height); el.classList.toggle('short', b.len <= 30); }
+
+    function renderBlocks() {
+        track.querySelectorAll('.blk').forEach((n) => n.remove());
+        for (const b of blocks) {
+            const t = st.byId[b.task];
+            const el = document.createElement('div');
+            el.className = 'blk' + (b.dbId ? ' ok' : '') + (b.done ? ' isdone' : '');
+            el.tabIndex = 0; el.dataset.id = b.id; el.setAttribute('style', paint(t));
+            el.innerHTML = blockHTML(b); placeEl(el, b); track.appendChild(el);
+            if (b.id === selected && !editing) {
+                el.classList.add('sel');
+                el.insertAdjacentHTML('beforeend', `<span class="tools"><button type="button" class="btn sm" data-k="edit">Edit</button><button type="button" class="del" data-k="rm" title="Remove block" aria-label="Remove block">${TRASH}</button></span>`);
+            }
+        }
+        renderSide();
+        if (editing) openEditor(editing);
+        else if (selected) track.querySelector(`.blk[data-id="${selected}"]`)?.focus({ preventScroll: true });
+    }
+
+    function renderSide() {
+        const free = (LAST - START) - busy.reduce((a, e) => a + Math.max(0, Math.min(e.e, LAST) - Math.max(e.s, START)), 0);
+        const planned = blocks.reduce((a, b) => a + b.len, 0);
+        root.querySelector('#m-capn').textContent = `${dur(planned)} of ${dur(free)}`;
+        root.querySelector('#m-capfree').textContent = `${dur(Math.max(0, free - planned))} still free`;
+        root.querySelector('#m-capbar').style.width = Math.min(100, (planned / Math.max(1, free)) * 100) + '%';
+        const left = st.pool.map((id) => st.byId[id]).filter((t) => t && remaining(t) > 0);
+        root.querySelector('#m-nf').innerHTML = left.length ? left.map((t) => {
+            const r = remaining(t), e = est(t);
+            return `<div class="nfi" data-task="${t.id}" style="${paint(t)}"><span class="ic">${iconSvg(t.subj, colorsOf(t.subj).ink)}</span><span><div class="tt">${esc(t.title)}</div>
+              <div class="tm">${r < e ? `${r}m left of ${e}m` : `~${r}m`} · ${esc(dueText(t))}</div></span><span class="hd">⋮⋮</span></div>`;
+        }).join('') : '<div class="pempty">Everything fits today.</div>';
+        root.querySelector('#m-accept').textContent = dirty || blocks.some((b) => !b.dbId) || st.removed.length ? (st.saved.length ? 'Save changes · start my day' : 'Accept all · start my day') : '✓ On your Planner calendar';
+    }
+
+    // ---------- the block editor (inline) ----------
+    function estHTML(b) {
+        const t = st.byId[b.task], e = est(t), r = st.ratio;
+        const sc = scheduled(t.id), here = b.len, other = sc - here, left = Math.max(0, e - sc);
+        const guess = t.remaining_min ?? t.estimate_min;
+        const why = !guess ? `no estimate yet, so the usual ${e} min for this kind of task`
+            : t.estimate_source === 'history' ? `${guess} min, from your past sessions`
+                : `your guess ${guess} min × ${r.ratio.toFixed(1)} — your sessions usually run ${r.ratio > 1.02 ? 'longer' : r.ratio < 0.98 ? 'shorter' : 'about as guessed'}${r.n < 5 ? ' (few sessions, rough)' : ''}`;
+        const plan = sc >= e ? (sc > e ? `Planned ${sc} min, ${sc - e} min more than the estimate` : 'Fully planned today')
+            : sc > 0 && left < MINB ? `Planned ${sc} min, ${left} min short (close enough, under ${MINB} min)`
+                : `${left} min not planned yet` + (other > 0 ? ` · this block ${here} + others ${other}` : '');
+        const w = (m) => Math.min(100, (m / Math.max(e, sc)) * 100) + '%';
+        return `<div class="est"><div class="big"><span>Estimate ~${e} min</span><span class="muted">this block ${here} min</span></div>
+          <div class="why">${esc(why)}</div>
+          <div class="pb"><i class="this" style="width:${w(here)}"></i><i style="width:${w(Math.max(0, other))}"></i></div>
+          <div class="pl">${esc(plan)}</div></div>`;
+    }
+    function openEditor(id) {
+        const b = blocks.find((x) => x.id === id);
+        if (!b) { editing = null; return; }
+        editing = id;
+        const el = track.querySelector(`.blk[data-id="${id}"]`);
+        el.classList.add('editing'); el.classList.remove('short');
+        const opts = st.pool.map((tid) => st.byId[tid]).filter((t) => t && (t.id === b.task || remaining(t) > 0))
+            .map((t) => `<option value="${t.id}"${t.id === b.task ? ' selected' : ''}>${esc(t.title)}${t.id === b.task ? '' : ' · ~' + remaining(t) + 'm'}</option>`).join('');
+        el.querySelector('.tx').insertAdjacentHTML('beforeend', `<div class="ed">
+            <div><label>Task</label><select data-k="task">${opts}</select></div>
+            ${estHTML(b)}
+            <div class="row"><div><label>Length</label><span class="step"><button type="button" data-k="minus" aria-label="Shorter">−</button><span>${b.len} min</span><button type="button" data-k="plus" aria-label="Longer">+</button></span></div>
+              <button type="button" class="del" data-k="del" title="Remove block" aria-label="Remove block">${TRASH}</button></div>
+            <div class="warn" data-k="warn"></div>
+            <div class="row"><button type="button" class="btn sm" data-k="done">Done</button></div></div>`);
+        // near the bottom, grow upward so the whole editor stays on screen
+        // near the bottom, slide it up just enough to stay on screen (never above the top of the timeline)
+        const tr = track.getBoundingClientRect(), r = el.getBoundingClientRect();
+        const over = r.bottom - (Math.min(tr.bottom, innerHeight) - 4);
+        if (over > 0) {
+            const z = tr.height / track.offsetHeight || 1;    // the page may be zoomed
+            const up = Math.min(over, r.top - tr.top) / z;
+            el.style.top = `calc(${pct(b.s)} - ${up}px)`;
+        }
+    }
+    function clearSel() {   // drop the selection/editor without rebuilding the "Doesn't fit yet" list
+        editing = null; selected = null;
+        track?.querySelectorAll('.blk.sel, .blk.editing').forEach((n) => { n.classList.remove('sel', 'editing'); n.querySelector('.tools')?.remove(); n.querySelector('.ed')?.remove(); });
+    }
+    function removeBlock(b) {
+        if (b.dbId) st.removed.push(b);
+        blocks = blocks.filter((x) => x !== b);
+        selected = editing = null; dirty = true;
+        renderBlocks();
+        toast('Removed. It\'s back in "Doesn\'t fit yet"');
+    }
+
+    // ---------- pointer and keyboard ----------
+    let drag = null, add = null, pillT;
+    const pill = document.createElement('div'); pill.className = 'timepill';
+    const minsAt = (y) => { const r = track.getBoundingClientRect(); return START + ((y - r.top) / r.height) * RANGE; };
+    const showPill = (text, m) => { pill.textContent = text; pill.style.top = pct(m); track.appendChild(pill); };
+
+    function wireTimeline() {
+        track.addEventListener('pointerdown', (ev) => {
+            const el = ev.target.closest('.blk');
+            if (!el || ev.target.closest('.ed') || ev.target.closest('.tools') || el.classList.contains('editing')) return;
+            const b = blocks.find((x) => x.id === +el.dataset.id);
+            if (editing) clearSel();
+            drag = { el, b, mode: ev.target.dataset.grip !== undefined ? 'size' : 'move', y0: ev.clientY, m0: minsAt(ev.clientY), s0: b.s, l0: b.len, moved: false };
+            el.setPointerCapture(ev.pointerId); ev.preventDefault();
+        });
+        track.addEventListener('pointermove', (ev) => {
+            if (!drag) return;
+            if (!drag.moved && Math.abs(ev.clientY - drag.y0) < 4) return;
+            drag.moved = true; drag.el.classList.add('drag');
+            const dm = minsAt(ev.clientY) - drag.m0;
+            if (drag.mode === 'move') { drag.nl = drag.l0; drag.ns = Math.max(START, Math.min(END - drag.nl, snap(drag.s0 + dm))); }
+            else { drag.ns = drag.s0; drag.nl = Math.max(MINB, Math.min(MAXB, snap(drag.l0 + dm))); }
+            const tmp = { ...drag.b, s: drag.ns, len: drag.nl };
+            placeEl(drag.el, tmp);
+            drag.el.querySelector('.tm').textContent = `${fmt(tmp.s)}–${fmt(tmp.s + tmp.len)} · ${tmp.len}m`;
+            drag.bad = clash(tmp.s, tmp.len, tmp.id); drag.el.classList.toggle('bad', drag.bad);
+            showPill(drag.mode === 'move' ? fmt(tmp.s) : `${tmp.len} min`, drag.mode === 'move' ? tmp.s : tmp.s + tmp.len);
+        });
+        const endDrag = () => {
+            if (!drag) return;
+            const { el, b } = drag; pill.remove(); el.classList.remove('drag');
+            if (!drag.moved) { drag = null; selected = b.id; editing = null; renderBlocks(); return; }
+            if (drag.bad) { selected = b.id; renderBlocks(); toast('That spot overlaps something, so it snapped back'); }
+            else { b.s = drag.ns; b.len = drag.nl; selected = b.id; dirty = true; renderBlocks(); }
+            drag = null;
+        };
+        track.addEventListener('pointerup', endDrag); track.addEventListener('pointercancel', endDrag);
+
+        track.addEventListener('click', (ev) => {
+            const k = ev.target.closest('[data-k]')?.dataset.k;
+            if (!k || k === 'task') return;
+            if (k === 'edit') { editing = selected; renderBlocks(); return; }
+            if (k === 'rm') { removeBlock(blocks.find((x) => x.id === selected)); return; }
+            const b = blocks.find((x) => x.id === editing);
+            if (!b) return;
+            const warn = track.querySelector('.ed [data-k="warn"]');
+            if (k === 'done') { editing = null; renderBlocks(); return; }
+            if (k === 'del') { removeBlock(b); return; }
+            const nl = b.len + (k === 'plus' ? SNAP : -SNAP);
+            if (nl < MINB || nl > MAXB) { warn.textContent = `Blocks are ${MINB}–${MAXB} min. For more, add a second block.`; return; }
+            if (clash(b.s, nl, b.id)) { warn.textContent = 'Longer would run into the next item. Move it first.'; return; }
+            b.len = nl; dirty = true; renderBlocks();
+        });
+        track.addEventListener('change', (ev) => {
+            if (ev.target.dataset.k !== 'task') return;
+            const b = blocks.find((x) => x.id === editing);
+            b.task = ev.target.value; dirty = true; renderBlocks();
+        });
+        track.addEventListener('focusin', (ev) => {
+            const el = ev.target.closest('.blk');
+            if (el && !el.classList.contains('preview') && +el.dataset.id !== selected && !editing && !drag) { selected = +el.dataset.id; renderBlocks(); }
+        });
+        track.addEventListener('keydown', (ev) => {
+            const el = ev.target.closest('.blk');
+            if (!el || ev.target.closest('.ed') || ev.target.closest('.tools')) return;
+            const b = blocks.find((x) => x.id === +el.dataset.id);
+            if (ev.key === 'Enter') { selected = b.id; editing = b.id; renderBlocks(); ev.preventDefault(); return; }
+            if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); removeBlock(b); return; }
+            if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
+            ev.preventDefault();
+            const d = ev.key === 'ArrowUp' ? -SNAP : SNAP;
+            const ns = ev.shiftKey ? b.s : b.s + d, nl = ev.shiftKey ? b.len + d : b.len;
+            if (nl < MINB || nl > MAXB || clash(ns, nl, b.id)) { el.classList.add('bad'); setTimeout(() => el.classList.remove('bad'), 300); return; }
+            b.s = ns; b.len = nl; selected = b.id; dirty = true; renderBlocks();
+            showPill(ev.shiftKey ? `${b.len} min` : fmt(b.s), ev.shiftKey ? b.s + b.len : b.s);
+            clearTimeout(pillT); pillT = setTimeout(() => pill.remove(), 1200);
+        });
+
+        // drag a task from "Doesn't fit yet" onto the timeline
+        root.querySelector('#m-nf').addEventListener('pointerdown', (ev) => {
+            const item = ev.target.closest('.nfi');
+            if (!item) return;
+            const t = st.byId[item.dataset.task], len = Math.max(MINB, Math.min(MAXB, remaining(t)));
+            const ghost = item.cloneNode(true); ghost.classList.add('ghost'); document.body.appendChild(ghost);
+            const prev = document.createElement('div'); prev.className = 'blk preview'; prev.setAttribute('style', paint(t)); prev.style.display = 'none'; track.appendChild(prev);
+            add = { item, t, len, ghost, prev, ok: false };
+            clearSel(); item.classList.add('lift'); moveAdd(ev); ev.preventDefault();
+        });
+        root.querySelector('#m-change').onclick = () => { stage = 'prep'; render(); };
+        root.querySelector('#m-reset').onclick = () => { suggest(); renderBlocks(); };
+        root.querySelector('#m-accept').onclick = acceptAll;
+    }
+    function moveAdd(ev) {
+        if (!add) return;
+        add.ghost.style.left = ev.clientX - 30 + 'px'; add.ghost.style.top = ev.clientY - 22 + 'px';
+        const r = track.getBoundingClientRect();
+        const inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom;
+        add.prev.style.display = inside ? '' : 'none'; add.ghost.style.opacity = inside ? '0' : '1';
+        if (!inside) { add.ok = false; return; }
+        const s = Math.max(START, Math.min(END - add.len, snap(minsAt(ev.clientY) - add.len / 2)));
+        const b = { id: -1, task: add.t.id, s, len: add.len };
+        add.s = s; add.ok = !clash(s, add.len);
+        add.prev.innerHTML = blockHTML(b); placeEl(add.prev, b); add.prev.classList.toggle('bad', !add.ok);
+    }
+    const endAdd = () => {
+        if (!add) return;
+        const { ghost, prev, item, ok, t, s, len } = add;
+        ghost.remove(); prev.remove(); item.classList.remove('lift'); add = null;
+        if (ok) { blocks.push({ id: ++uid, task: t.id, s, len }); dirty = true; renderBlocks(); }
+        else if (prev.style.display !== 'none') toast('That spot overlaps something. Try a free gap.');
+    };
+    addEventListener('pointermove', moveAdd);
+    addEventListener('pointerup', endAdd); addEventListener('pointercancel', endAdd); addEventListener('blur', endAdd);
+    document.addEventListener('pointerdown', (ev) => {
+        if (!open || stage !== 'timeline' || ev.target.closest('.blk') || ev.target.closest('.nfi')) return;
+        if (editing || selected) clearSel();
+    });
+    document.addEventListener('keydown', (ev) => {   // Esc steps back from anywhere: editor → selected → nothing
+        if (!open || stage !== 'timeline' || ev.key !== 'Escape' || (!editing && !selected)) return;
+        if (editing) editing = null; else { selected = null; document.activeElement?.blur(); }
+        renderBlocks(); ev.stopPropagation();
+    }, true);
+
+    // ---------- accept: write to time_blocks and the Planner calendar ----------
+    const calTitle = (t) => (t.courseName ? `${t.title} · ${t.courseName}` : t.title);
+    async function acceptAll() {
+        if (!blocks.length && !st.removed.length) { toast('Nothing planned yet'); return; }
+        const btn = root.querySelector('#m-accept'); btn.disabled = true; btn.textContent = 'Saving…';
+        try {
+            const today = dayKey();
+            const iso = (m) => atMin(m).toISOString();
+            const fresh = blocks.filter((b) => !b.dbId);
+            const changed = blocks.filter((b) => b.dbId && (b.s !== b.orig.s || b.len !== b.orig.len || b.task !== b.orig.task));
+            const syncs = [];
+            if (fresh.length) {
+                const { data, error } = await sb.from('time_blocks').insert(fresh.map((b) => ({ task_id: b.task, day: today, starts_at: iso(b.s), ends_at: iso(b.s + b.len), state: 'accepted' }))).select('id, task_id, starts_at, ends_at');
+                if (error) throw error;
+                data.forEach((r) => syncs.push({ key: r.id, title: calTitle(st.byId[r.task_id]), start: r.starts_at, end: r.ends_at }));
+            }
+            for (const b of changed) {
+                const upd = { task_id: b.task, starts_at: iso(b.s), ends_at: iso(b.s + b.len) };
+                const { error } = await sb.from('time_blocks').update(upd).eq('id', b.dbId);
+                if (error) throw error;
+                syncs.push({ key: b.dbId, title: calTitle(st.byId[b.task]), start: upd.starts_at, end: upd.ends_at, eventId: b.eventId });
+            }
+            for (const b of st.removed) {
+                if (b.eventId) syncs.push({ key: b.dbId, remove: true, eventId: b.eventId });
+                const { error } = await sb.from('time_blocks').delete().eq('id', b.dbId);
+                if (error) throw error;
+            }
+            await sync(syncs.filter((x) => !x.remove), syncs.filter((x) => x.remove));
+            toast(`${blocks.length} block${blocks.length === 1 ? '' : 's'} on today's plan`);
+            open = false; root.innerHTML = ''; setBtn();
+            onChange?.();
+        } catch (e) { btn.disabled = false; renderSide(); showError(e); }
     }
 
     // mirror to the Planner calendar; the app still works if Calendar isn't connected
-    async function sync(blocks) {
-        if (st.events === null) return;
+    async function sync(up, rm) {
+        const all = [...up, ...rm];
+        if (st.events === null || !all.length) return;
         try {
-            const results = await calendar.syncBlocks(blocks);
+            const results = await calendar.syncBlocks(all);
             if (!results) return;
             const failed = results.filter((r) => r.error);
-            await Promise.all(results.filter((r) => r.eventId).map((r) =>
+            await Promise.all(results.filter((r) => r.eventId && up.some((u) => u.key === r.key)).map((r) =>
                 sb.from('time_blocks').update({ google_event_id: r.eventId }).eq('id', r.key)));
             if (failed.length) toast(`Saved, but ${failed.length} block${failed.length === 1 ? '' : 's'} didn't reach Google Calendar.`);
         } catch (e) { toast('Saved, but Google Calendar sync failed: ' + e.message); }
     }
 
-    async function reload() {
-        try { await load(); render(); onChange?.(); } catch (e) { showError(e); }
+    // ---------- render ----------
+    function render() {
+        if (!open || !st) return;
+        if (stage === 'prep') {
+            root.innerHTML = prepHtml();
+            root.querySelectorAll('[data-left]').forEach((b) => (b.onclick = () => { choices[b.dataset.left] = b.dataset.v; render(); }));
+            root.querySelectorAll('[data-pick]').forEach((b) => (b.onclick = () => {
+                const id = b.dataset.pick;
+                picks = picks.includes(id) ? picks.filter((x) => x !== id) : picks.length < 3 ? [...picks, id] : picks;
+                render();
+                root.querySelector(`[data-pick="${id}"]`)?.focus();
+            }));
+            root.querySelector('#m-toplan').onclick = applyPrep;
+            return;
+        }
+        root.innerHTML = timelineHtml();
+        drawStatic();
+        wireTimeline();
+        renderBlocks();
+    }
+
+    function setBtn() {
+        const btn = document.getElementById('todaybtn');
+        if (btn) btn.textContent = open ? 'Back to Today' : 'Plan my day';
     }
 
     async function toggle() {
         open = !open;
-        const btn = document.getElementById('todaybtn');
-        if (btn) btn.textContent = open ? 'Hide plan' : 'Plan my day';
+        setBtn();
         if (!open) { root.innerHTML = ''; return; }
         root.innerHTML = '<p class="hint">Planning your day…</p>';
         await reload();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     // open automatically before noon until the must-dos are set for today
@@ -284,5 +543,11 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         if (!data) await toggle();
     }
 
-    return { toggle, autoOpen, refresh: () => (open ? reload() : null) };
+    // while the timeline is open, outside changes don't reset your edits; prep refreshes its lists
+    async function refresh() {
+        if (!open || (stage === 'timeline' && (dirty || blocks.some((b) => !b.dbId)))) return;
+        if (stage === 'prep') { try { await load(); } catch (e) { return; } render(); }
+    }
+
+    return { toggle, autoOpen, refresh };
 }
