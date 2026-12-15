@@ -42,7 +42,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         const tasks = tasksR.data.map((t) => ({ ...t, courseName: t.courses?.name, area: t.courses?.area }));
         st = {
             tasks,
-            blocks: blocksR.data.filter((b) => b.state === 'accepted'),
+            blocks: blocksR.data.filter((b) => b.state !== 'skipped'),   // stamped (done) blocks still hold their time
             plan: planR.data,                       // null = must-dos not picked yet today
             firstThing: reflR.data?.tomorrow_first,
             ratio: personalRatio(sessR.data),

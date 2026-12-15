@@ -10,12 +10,15 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/outfit@5.1.1/500.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/outfit@5.1.1/600.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/caveat@5.1.1/500.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/dancing-script@5.1.1/600.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/sacramento@5.1.1/400.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <div id="page">
   <div class="topbar">
-    <h1>Planner</h1>
+    <div class="greet"><h1 id="greet"><span class="gm">good morning</span> <span class="nm">Aarush</span></h1><div id="t-sub" class="sub"></div></div>
+    <span class="spacer"></span>
     <div class="tabs" id="tabs" role="tablist" aria-label="Sections" hidden>
       <button type="button" role="tab" data-tab="today" aria-selected="true" aria-controls="pane-today">Today</button>
       <button type="button" role="tab" data-tab="week" aria-selected="false" aria-controls="pane-week" tabindex="-1">Week</button>
@@ -23,7 +26,6 @@
       <button type="button" role="tab" data-tab="reflect" aria-selected="false" aria-controls="pane-reflect" tabindex="-1">Reflect</button>
       <button type="button" role="tab" data-tab="stats" aria-selected="false" aria-controls="pane-stats" tabindex="-1">Stats</button>
     </div>
-    <span class="spacer"></span>
     <button id="signout" class="linkbtn" type="button" hidden>Sign out</button>
   </div>
   <div id="auth" class="sheet"></div>
@@ -32,18 +34,32 @@
     <!-- the timer shows above every tab while a session runs (full-screen focus comes later) -->
     <section id="focus" class="sheet"></section>
 
-    <div class="pane" id="pane-today" role="tabpanel" aria-label="Today">
-      <div class="sheet">
-        <div class="pane-head"><h2>Today</h2><button id="todaybtn" class="btn" type="button">Plan my day</button></div>
-        <section id="morning"></section>
-        <section id="calendar"></section>
-        <form id="qaform" autocomplete="off">
-          <input id="qa" placeholder="hw 12.3 #calc x15 ~45m fri !" aria-label="Quick add">
-        </form>
-        <div id="chips"></div>
+    <div class="pane wide" id="pane-today" role="tabpanel" aria-label="Today">
+      <div class="today-grid">
+        <section class="card plan" id="t-plan" aria-label="Today's plan">
+          <div class="plan-head"><h2>Today's plan</h2><div class="prog" id="t-prog"></div>
+            <button id="todaybtn" class="btn sm" type="button">Plan my day</button></div>
+          <div class="musts" id="t-musts"></div>
+          <section id="morning"></section>
+          <div class="rows" id="t-rows"><p class="hint">Loading…</p></div>
+        </section>
+        <aside class="right">
+          <form id="qaform" class="card qa" autocomplete="off">
+            <span class="plus" aria-hidden="true">+</span>
+            <input id="qa" placeholder="hw 12.6 #calc fri ~40m" aria-label="Quick add">
+          </form>
+          <div id="chips"></div>
+          <div class="subj-chips" id="t-chips" role="group" aria-label="Subjects"></div>
+          <section class="card cu-card" aria-label="Coming up"><h2>Coming up</h2><div id="t-coming"></div></section>
+          <section class="card book" id="t-book" aria-label="Stamp book"></section>
+          <section id="calendar"></section>
+        </aside>
+      </div>
+      <details class="sheet alltasks" id="alltasks">
+        <summary><span>All tasks</span> <span class="hint" id="all-n"></span></summary>
         <details id="cheat" class="hint"><summary>#course · @type · ~45m · x15 problems · ! must / ? could · fri, tomorrow 4pm · <u>show all</u></summary><div id="cheatbody"></div></details>
         <div id="list"></div>
-      </div>
+      </details>
     </div>
     <div class="pane" id="pane-week" role="tabpanel" aria-label="Week" hidden>
       <div class="sheet"><div class="pane-head"><h2>Week</h2></div>
@@ -69,6 +85,7 @@
   import { createLogTime } from './js/logtime.js';
   import { createEditor } from './js/editor.js';
   import { subjectOf, dot, stamp, tintVars } from './js/subjects.js';
+  import { createToday, greeting } from './js/today.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
@@ -90,6 +107,15 @@
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); }, onClose: () => showTab('today') });
   const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
     onChange: () => loadTasks() });
+  const today = createToday({ sb, esc, toast, showError, calendar, fmtDue, getCourses: () => courses,
+    editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },
+    onStart: (t) => { focus.openSetup(t); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
+    onEditTask: (id) => { $('#alltasks').open = true; editingId = id; selectedId = null; editor.reset(); renderList(); $(`[data-editing="${id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } });
+  today.setFilterListener((f) => { listFilter = f; renderList(); });
+  let listFilter = null;
+  function setGreeting() { $('#greet .gm').textContent = greeting(); }
+  setGreeting(); setInterval(setGreeting, 5 * 60000);
   const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
   const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };
 
@@ -164,6 +190,7 @@
     page.style.zoom = z;
     page.style.width = w / z + 'px';
     page.style.minHeight = h / z + 'px';
+    page.style.setProperty('--pageh', h / z + 'px');
   }
   window.addEventListener('resize', fitPage);
   fitPage();
@@ -269,6 +296,7 @@
             (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity) ||
             IMPORTANCE_RANK[a.importance] - IMPORTANCE_RANK[b.importance]);
     renderList();
+    today.refresh();
   }
   const openTasks = () => tasks.filter((t) => t.status !== 'done');
 
@@ -303,7 +331,8 @@
   function renderList() {
     const order = ['Needs a new date', 'Today', 'Tomorrow', 'This week', 'Later', 'No due date'];
     const groups = Object.fromEntries(order.map((g) => [g, []]));
-    tasks.forEach((t) => groups[groupOf(t)].push(t));
+    tasks.filter((t) => !listFilter || subjectOf(t.courses) === listFilter).forEach((t) => groups[groupOf(t)].push(t));
+    $('#all-n').textContent = `${openTasks().length} open`;
     const html = order.filter((g) => groups[g].length).map((g) => `
         <h3>${g}</h3>
         <ul>${groups[g].map((t) => (t.id === editingId ? `<li class="t-edit" data-editing="${t.id}">${editor.html(t)}</li>` : rowHtml(t))).join('')}</ul>`).join('');
@@ -327,6 +356,7 @@
     Object.assign(t, upd);
     if (!on) selectedId = null;
     renderList();
+    today.refresh();
     morning.refresh(); stats.refresh();
   }
 

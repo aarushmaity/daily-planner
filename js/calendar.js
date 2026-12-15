@@ -101,15 +101,9 @@ export function createCalendar({ sb, clientId, esc, showError, toast }) {
             const allDay = res.events.filter((e) => e.allDay);
             const blocking = timed.filter((e) => !e.free);
             const free = freeMinutes(blocking, now, bed);
-            const items = [
-                ...allDay.map((e) => `<li><span class="cal-time">All day</span> ${esc(e.title)}</li>`),
-                ...timed.map((e) => `<li${e.free ? ' class="cal-free"' : ''}><span class="cal-time">${t(e.start)}–${t(e.end)}</span> ${esc(e.title)}</li>`),
-            ];
-            root.innerHTML = `<div class="cal-strip">
-          <span><strong>${Math.floor(free / 60)}h ${free % 60}m free</strong> before ${t(bed.toISOString())}</span>
-          <button type="button" id="c-disconnect" class="linkish">disconnect</button>
-          ${items.length ? `<ul class="cal-list">${items.join('')}</ul>` : '<span class="hint">Nothing else on your calendar today.</span>'}
-        </div>`;
+            // today's events show as rows in Today's plan, so this is just the connection line
+            root.innerHTML = `<div class="cal-mini"><span>Google Calendar connected · ${Math.floor(free / 60)}h ${free % 60}m free before ${t(bed.toISOString())}</span>
+          <button type="button" id="c-disconnect" class="linkish">disconnect</button></div>`;
             root.querySelector('#c-disconnect').onclick = disconnect;
         } catch (e) {
             root.innerHTML = `<div class="cal-strip"><span class="hint">Calendar unavailable: ${esc(e.message)}</span></div>`;
