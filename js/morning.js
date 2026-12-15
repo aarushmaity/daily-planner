@@ -2,7 +2,7 @@
 // today's calendar, proposed blocks you accept/move/skip, capacity, what doesn't fit, and a class-time list.
 // Accepted blocks are saved to time_blocks and mirrored one-way to the app's own "Planner" Google calendar.
 
-import { planDay, personalRatio, classTimeList, score, DEFAULTS } from './scheduler.js';
+import { planDay, personalRatio, classTimeList, score, DEFAULTS, waitsForPlannedDay } from './scheduler.js';
 
 const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');
 const hm = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -78,7 +78,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         // 2. must-dos: pick up to 3, or show the picks
         let mustHtml;
         if (!st.plan) {
-            const candidates = st.tasks.filter((t) => !(t.snoozed_until && t.snoozed_until > dayKey()))
+            const candidates = st.tasks.filter((t) => !waitsForPlannedDay(t, now))
                 .sort((a, b) => score(b, now) - score(a, now)).slice(0, 8);
             mustHtml = candidates.length ? `
         <div class="m-section"><h4>Pick up to 3 must-dos</h4>
@@ -204,15 +204,17 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         st.plan = { must_do_ids: ids }; render();
     }
 
+    // "Not today" plans the task for tomorrow (the planned day lives in snoozed_until)
     async function snooze(taskId) {
         const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+        const t = st.tasks.find((x) => x.id === taskId);
+        const prev = t?.snoozed_until ?? null;
         const { error } = await sb.from('tasks').update({ snoozed_until: dayKey(tomorrow) }).eq('id', taskId);
         if (error) return showError(error);
-        const t = st.tasks.find((x) => x.id === taskId);
         if (t) t.snoozed_until = dayKey(tomorrow);
-        toast(`"${t?.title ?? 'Task'}" moved off today`, async () => {
-            await sb.from('tasks').update({ snoozed_until: null }).eq('id', taskId);
-            if (t) t.snoozed_until = null;
+        toast(`"${t?.title ?? 'Task'}" planned for tomorrow`, async () => {
+            await sb.from('tasks').update({ snoozed_until: prev }).eq('id', taskId);
+            if (t) t.snoozed_until = prev;
             render();
         });
         render();

@@ -54,6 +54,21 @@ export function score(task, now) {
     return s;
 }
 
+// The day you plan to do a task is stored in snoozed_until ("Not today" sets it to tomorrow; the editor and
+// the week page set any day). A task planned for a later day waits until then, unless its deadline comes first:
+// due today or tomorrow and planned after the due date means it's suggested as normal (doc O, "the deadline wins").
+const ymd = (d) => startOfDay(d).toLocaleDateString('en-CA');
+export function waitsForPlannedDay(task, now) {
+    const today = ymd(now);
+    if (!task.snoozed_until || task.snoozed_until <= today) return false;
+    if (task.due_at) {
+        const due = new Date(task.due_at);
+        if (dayDiff(due, now) <= 1 && task.snoozed_until > ymd(due)) return false;
+    }
+    return true;
+}
+export const plannedForToday = (task, now) => task.snoozed_until === ymd(now);
+
 // Free intervals inside [from, to] after removing busy intervals ({start, end} as Date or ISO).
 export function freeIntervals(from, to, busy) {
     const spans = busy
@@ -72,7 +87,7 @@ export function freeIntervals(from, to, busy) {
 
 /**
  * Plan today.
- * @param o.tasks        open tasks: {id, title, due_at, importance, estimate_min, remaining_min, estimate_source, type, snoozed_until, courseName, area}
+ * @param o.tasks        open tasks: {id, title, due_at, importance, estimate_min, remaining_min, estimate_source, type, snoozed_until (planned day), courseName, area}
  * @param o.events       today's calendar events: {start, end, allDay, free}
  * @param o.accepted     today's accepted blocks: {task_id, starts_at, ends_at}
  * @param o.skippedTaskIds  task ids skipped for today
@@ -105,13 +120,15 @@ export function planDay(o) {
     // which tasks to plan, in order
     const mustDo = o.mustDoIds || [];
     const skipped = new Set(o.skippedTaskIds || []);
-    const todayKey = today.toLocaleDateString('en-CA');
-    const eligible = (o.tasks || []).filter((t) => !skipped.has(t.id) && !(t.snoozed_until && t.snoozed_until > todayKey));
+    const eligible = (o.tasks || []).filter((t) => !skipped.has(t.id) && !waitsForPlannedDay(t, now));
     const inHorizon = (t) => mustDo.includes(t.id) || (t.due_at && dayDiff(new Date(t.due_at), now) <= cfg.horizonDays);
+    const byScore = (a, b) => score(b, now) - score(a, now) || (Date.parse(a.due_at) || Infinity) - (Date.parse(b.due_at) || Infinity);
+    // planned for today: right after the must-dos (the same boost as a kept leftover), even without a near due date
+    const planned = eligible.filter((t) => !mustDo.includes(t.id) && plannedForToday(t, now)).sort(byScore);
     const ordered = [
         ...mustDo.map((id) => eligible.find((t) => t.id === id)).filter(Boolean),
-        ...eligible.filter((t) => !mustDo.includes(t.id) && inHorizon(t))
-            .sort((a, b) => score(b, now) - score(a, now) || (Date.parse(a.due_at) || Infinity) - (Date.parse(b.due_at) || Infinity)),
+        ...planned,
+        ...eligible.filter((t) => !mustDo.includes(t.id) && !planned.includes(t) && inHorizon(t)).sort(byScore),
     ];
 
     // place blocks, earliest first
@@ -174,7 +191,7 @@ export function planDay(o) {
 export function classTimeList(tasks, now, ratio, exclude = new Set()) {
     const isBuild = (t) => t.area === 'projects' || (t.area === 'service' && t.type === 'project');
     const small = tasks
-        .filter((t) => !exclude.has(t.id) && !(t.snoozed_until && t.snoozed_until > startOfDay(now).toLocaleDateString('en-CA')))
+        .filter((t) => !exclude.has(t.id) && !waitsForPlannedDay(t, now))
         .map((t) => ({ task: t, minutes: needMinutes(t, ratio), build: isBuild(t) }))
         .filter((x) => x.build || x.minutes <= 20)
         .sort((a, b) => score(b.task, now) - score(a.task, now));
