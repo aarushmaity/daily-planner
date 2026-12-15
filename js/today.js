@@ -251,5 +251,5 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
     // the "now" marker moves on its own
     setInterval(() => { if (st && document.visibilityState === 'visible' && !editingTask) render(); }, 60000);
 
-    return { refresh, render, setFilterListener: (fn) => { onFilter = fn; }, getFilter: () => filter };
+    return { refresh, render, setFilterListener: (fn) => { onFilter = fn; }, getFilter: () => filter, stopEditing: () => { editingTask = null; } };
 }

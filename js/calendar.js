@@ -77,6 +77,12 @@ export function createCalendar({ sb, clientId, esc, showError, toast }) {
         return res.connected ? res.events : null;
     }
 
+    // events in any range (the week page); null when not connected
+    async function fetchRange(start, end) {
+        const res = await call({ action: 'events', timeMin: new Date(start).toISOString(), timeMax: new Date(end).toISOString() });
+        return res.connected ? res.events : null;
+    }
+
     // create/update/delete blocks on the app's own "Planner" calendar; returns [{key, eventId, error?}] or null if not connected
     async function syncBlocks(blocks) {
         if (!blocks.length) return [];
@@ -110,5 +116,5 @@ export function createCalendar({ sb, clientId, esc, showError, toast }) {
         }
     }
 
-    return { refresh, fetchToday, syncBlocks };
+    return { refresh, fetchToday, fetchRange, syncBlocks };
 }
