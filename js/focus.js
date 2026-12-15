@@ -355,5 +355,9 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
 
-    return { openSetup, restore };
+    // for event reminders (doc P): the timer is only ever paused when you press Pause timer
+    const isRunning = () => !!(s && s.running);
+    function pauseForReminder() { if (s && s.running) { pause(); paint(); } }
+
+    return { openSetup, restore, isRunning, pauseTimer: pauseForReminder };
 }

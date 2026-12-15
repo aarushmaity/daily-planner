@@ -64,6 +64,7 @@
   </main>
 </div>
 
+<div id="remind" hidden></div>
 <div id="toast"><span id="toastmsg"></span><button id="undo">Undo</button></div>
 
 <script type="module">
@@ -79,6 +80,7 @@
   import { createEditor } from './js/editor.js';
   import { createToday, greeting } from './js/today.js';
   import { createWeek } from './js/week.js';
+  import { createReminders } from './js/reminders.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
@@ -107,6 +109,7 @@
   const week = createWeek({ sb, esc, toast, showError, calendar, getCourses: () => courses, addTask,
     editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },
     onChange: () => { today.refresh(); morning.refresh(); } });
+  const reminders = createReminders({ calendar, esc, focus, getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00') });
   function setGreeting() { $('#greet .gm').textContent = greeting(); }
   setGreeting(); setInterval(setGreeting, 5 * 60000);
   const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };
@@ -147,6 +150,7 @@
     await loadTasks();
     await focus.restore();
     calendar.refresh();
+    reminders.start();
     await morning.autoOpen();
     if (!$('#morning').innerHTML) $('#qa').focus();
   }
