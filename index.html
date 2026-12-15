@@ -67,6 +67,8 @@
   import { createReflect } from './js/reflect.js';
   import { createMorning } from './js/morning.js';
   import { createLogTime } from './js/logtime.js';
+  import { createEditor } from './js/editor.js';
+  import { subjectOf, dot, stamp, tintVars } from './js/subjects.js';
 
   const SUPABASE_URL = 'https://ykuquzjmpzesczpvbrfs.supabase.co';
   const SUPABASE_ANON_KEY = 'sb_publishable_iCSVzhFPhNoMhFL2XR_70g_mSALU2zi';
@@ -79,13 +81,12 @@
   let tasks = [];
   let settings = null;          // your row in the settings table (null = defaults)
   let editingId = null;         // task open in the edit form
-  let confirmingDelete = false;
   const stats = createStats({ sb, esc, showError });
   const reflect = createReflect({ sb, esc, toast, showError, onClose: () => showTab('today') });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
     getPauseCheckMin: () => settings?.pause_check_min ?? 15 });
-  const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
+  const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => openTasks(), getCourses: () => courses,
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); }, onClose: () => showTab('today') });
   const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
     onChange: () => loadTasks() });
@@ -254,139 +255,103 @@
     });
   };
 
-  // ---------- task list ----------
+  // ---------- task list (moves to the week page later) ----------
+  // Click a task to select it (Edit, Done, Start appear); Edit opens it in place. Done presses the stamp on and the
+  // task stays where it is, stamped, for the rest of the day; click it again to Unstamp (doc O: no undo toast).
+  let selectedId = null;
   async function loadTasks() {
+    const since = new Date(); since.setHours(0, 0, 0, 0);
     const { data, error } = await sb.from('tasks')
-            .select('id, title, course_id, due_at, importance, estimate_min, remaining_min, estimate_source, units, type, status, courses(name)')
-            .not('status', 'in', '(done,dropped)');
+            .select('id, title, course_id, due_at, importance, estimate_min, remaining_min, estimate_source, units, type, status, completed_at, snoozed_until, courses(name, aliases)')
+            .or(`status.not.in.(done,dropped),completed_at.gte."${since.toISOString()}"`);
     if (error) return showError(error);
-    tasks = data.sort((a, b) =>
+    tasks = data.filter((t) => t.status !== 'dropped').sort((a, b) =>
             (a.due_at ? Date.parse(a.due_at) : Infinity) - (b.due_at ? Date.parse(b.due_at) : Infinity) ||
             IMPORTANCE_RANK[a.importance] - IMPORTANCE_RANK[b.importance]);
     renderList();
   }
+  const openTasks = () => tasks.filter((t) => t.status !== 'done');
 
   function groupOf(t) {
     if (!t.due_at) return 'No due date';
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const day = new Date(t.due_at); day.setHours(0, 0, 0, 0);
     const diff = Math.round((day - today) / 86400000);
-    if (diff < 0) return 'From earlier';
+    if (diff < 0) return 'Needs a new date';
     if (diff === 0) return 'Today';
     if (diff === 1) return 'Tomorrow';
     if (diff < 7) return 'This week';
     return 'Later';
   }
+  const fmtPlan = (ymd) => { const d = new Date(ymd + 'T12:00'); return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }); };
+
+  function rowHtml(t) {
+    const key = subjectOf(t.courses), done = t.status === 'done', sel = t.id === selectedId;
+    const meta = [t.courses?.name, t.due_at && 'due ' + fmtDue(t.due_at), t.snoozed_until && 'planned for ' + fmtPlan(t.snoozed_until),
+      t.estimate_min && '~' + fmtMin(t.estimate_min), t.units && `${t.units} problems`, t.importance !== 'should' && t.importance].filter(Boolean);
+    const acts = !sel ? '' : done
+      ? `<span class="row-acts"><button type="button" class="btn sm" data-unstamp="${t.id}">Unstamp</button><button type="button" class="btn sm" data-edit="${t.id}">Edit</button></span>`
+      : `<span class="row-acts"><button type="button" class="btn sm" data-start="${t.id}" title="Start a focus session">▶ Start</button><button type="button" class="btn sm" data-edit="${t.id}">Edit</button><button type="button" class="btn sm primary" data-done="${t.id}">Done</button></span>`;
+    return `<li class="trow-l${sel ? ' sel' : ''}${done ? ' done' : ''}" data-sel="${t.id}" tabindex="0" style="${tintVars(key)}">
+        ${dot(key, 28)}
+        <div><div class="t-title${t.importance === 'must' ? ' must' : ''}">${esc(t.title)}</div>
+             <div class="meta">${meta.map(esc).join(' · ')}</div></div>
+        ${done ? stamp(key, { size: 50 }) : ''}${acts}
+      </li>`;
+  }
 
   function renderList() {
-    const order = ['From earlier', 'Today', 'Tomorrow', 'This week', 'Later', 'No due date'];
+    const order = ['Needs a new date', 'Today', 'Tomorrow', 'This week', 'Later', 'No due date'];
     const groups = Object.fromEntries(order.map((g) => [g, []]));
     tasks.forEach((t) => groups[groupOf(t)].push(t));
     const html = order.filter((g) => groups[g].length).map((g) => `
         <h3>${g}</h3>
-        <ul>${groups[g].map((t) => {
-      const meta = [t.courses?.name, fmtDue(t.due_at), t.estimate_min && '~' + fmtMin(t.estimate_min),
-        t.units && `${t.units} problems`, t.importance !== 'should' && t.importance].filter(Boolean);
-      if (t.id === editingId) return `<li class="t-edit">${editorHtml(t)}</li>`;
-      return `<li>
-            <input type="checkbox" data-id="${t.id}" aria-label="Mark done">
-            <div><div class="t-title${t.importance === 'must' ? ' must' : ''}" data-edit="${t.id}" title="Click to edit">${esc(t.title)}</div>
-                 <div class="meta">${meta.map(esc).join(' · ')}</div></div>
-            <button class="start" data-start="${t.id}" title="Start a focus session">▶</button>
-          </li>`;
-    }).join('')}</ul>`).join('');
+        <ul>${groups[g].map((t) => (t.id === editingId ? `<li class="t-edit" data-editing="${t.id}">${editor.html(t)}</li>` : rowHtml(t))).join('')}</ul>`).join('');
     $('#list').innerHTML = html || '<p class="hint">Nothing on the list. Add something above.</p>';
-    if (editingId) wireEditor();
-  }
-
-  // ---------- edit a task (click its title) ----------
-  const pad = (n) => String(n).padStart(2, '0');
-  function editorHtml(t) {
-    const d = t.due_at ? new Date(t.due_at) : null;
-    const date = d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : '';
-    const time = d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : '';
-    const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
-    return `<form id="t-edit" class="focus-form t-editform">
-        <label class="wide">Title <input id="e-title" value="${esc(t.title)}" required></label>
-        <label>Course <select id="e-course">${opt('', 'None', t.course_id ?? '')}${courses.map((c) => opt(c.id, c.name, t.course_id)).join('')}</select></label>
-        <label>Due date <input id="e-date" type="date" value="${date}"></label>
-        <label>Due time <input id="e-time" type="time" value="${time}"></label>
-        <label>Estimate (min) <input id="e-est" type="number" min="1" value="${t.estimate_min ?? ''}"></label>
-        <label>Problems <input id="e-units" type="number" min="1" value="${t.units ?? ''}"></label>
-        <label>Importance <select id="e-imp">${opt('must', 'Must', t.importance)}${opt('should', 'Should', t.importance)}${opt('could', 'Could', t.importance)}</select></label>
-        <div class="focus-btns">
-          ${confirmingDelete
-            ? `<span class="hint">Delete this task?</span><button type="button" id="e-del-yes" class="danger">Yes, delete</button><button type="button" id="e-del-no">No</button>`
-            : `<button type="button" id="e-del">Delete</button><button type="button" id="e-cancel">Cancel</button><button class="primary">Save</button>`}
-        </div>
-      </form>`;
-  }
-
-  function wireEditor() {
-    const t = tasks.find((x) => x.id === editingId);
-    if (!t) { editingId = null; return; }
-    const close = () => { editingId = null; confirmingDelete = false; renderList(); };
-    $('#e-title')?.focus();
-    $('#e-cancel')?.addEventListener('click', close);
-    $('#e-del')?.addEventListener('click', () => { confirmingDelete = true; renderList(); });
-    $('#e-del-no')?.addEventListener('click', () => { confirmingDelete = false; renderList(); });
-    $('#e-del-yes')?.addEventListener('click', () => deleteTask(t));
-    $('#t-edit').onsubmit = async (e) => {
-      e.preventDefault();
-      const date = $('#e-date').value, time = $('#e-time').value;
-      const est = parseInt($('#e-est').value, 10) || null;
-      const upd = {
-        title: $('#e-title').value.trim() || t.title,
-        course_id: $('#e-course').value || null,
-        due_at: date ? new Date(`${date}T${time || '23:59'}`).toISOString() : null,
-        units: parseInt($('#e-units').value, 10) || null,
-        importance: $('#e-imp').value,
-      };
-      if (est !== t.estimate_min) Object.assign(upd, { estimate_min: est, remaining_min: est, estimate_source: est ? 'manual' : 'default' });
-      const { error } = await sb.from('tasks').update(upd).eq('id', t.id);
-      if (error) return showError(error);
-      editingId = null; confirmingDelete = false;
-      await loadTasks();
-      morning.refresh();
-      toast(`Saved "${upd.title}"`);
-    };
-  }
-
-  async function deleteTask(t) {
-    // take its accepted blocks off the Planner calendar first; the database removes the block rows with the task
-    const { data: blocks } = await sb.from('time_blocks').select('id, google_event_id').eq('task_id', t.id).not('google_event_id', 'is', null);
-    if (blocks?.length) {
-      try { await calendar.syncBlocks(blocks.map((b) => ({ key: b.id, remove: true, eventId: b.google_event_id }))); }
-      catch (e) { toast('Deleted, but some calendar blocks may need removing by hand.'); }
+    if (editingId) {
+      const t = tasks.find((x) => x.id === editingId), box = $(`[data-editing="${editingId}"]`);
+      if (t && box) editor.wire(box, t, () => { editingId = null; renderList(); });
+      else editingId = null;
     }
-    const { error } = await sb.from('tasks').delete().eq('id', t.id);
+  }
+
+  const editor = createEditor({ sb, esc, toast, showError, getCourses: () => courses, calendar,
+    onSaved: async () => { editingId = null; await loadTasks(); morning.refresh(); },
+    onDeleted: async () => { editingId = null; selectedId = null; await loadTasks(); morning.refresh(); } });
+
+  async function setDone(id, on) {
+    const t = tasks.find((x) => x.id === id);
+    const upd = on ? { status: 'done', completed_at: new Date().toISOString() } : { status: 'ready', completed_at: null };
+    const { error } = await sb.from('tasks').update(upd).eq('id', id);
     if (error) return showError(error);
-    editingId = null; confirmingDelete = false;
-    await loadTasks();
-    morning.refresh();
-    toast(`Deleted "${t.title}"`);
+    Object.assign(t, upd);
+    if (!on) selectedId = null;
+    renderList();
+    morning.refresh(); stats.refresh();
   }
 
   $('#list').addEventListener('click', (e) => {
-    const editId = e.target.closest('[data-edit]')?.dataset.edit;
-    if (editId) { editingId = editId; confirmingDelete = false; renderList(); return; }
-    const id = e.target.closest('[data-start]')?.dataset.start;
-    if (!id) return;
-    focus.openSetup(tasks.find((t) => t.id === id));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const b = e.target.closest('button');
+    if (b?.dataset.edit) { editingId = b.dataset.edit; selectedId = null; editor.reset(); renderList(); return; }
+    if (b?.dataset.done) return setDone(b.dataset.done, true);
+    if (b?.dataset.unstamp) return setDone(b.dataset.unstamp, false);
+    if (b?.dataset.start) { focus.openSetup(tasks.find((t) => t.id === b.dataset.start)); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (e.target.closest('.t-edit')) return;
+    const row = e.target.closest('[data-sel]');
+    if (!row) return;
+    selectedId = selectedId === row.dataset.sel ? null : row.dataset.sel;
+    renderList();
+    $(`[data-sel="${row.dataset.sel}"]`)?.focus();
   });
-
-  $('#list').addEventListener('change', async (e) => {
-    if (e.target.type !== 'checkbox' || !e.target.dataset.id) return;
-    const id = e.target.dataset.id;
-    const t = tasks.find((x) => x.id === id);
-    const { error } = await sb.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).eq('id', id);
-    if (error) return showError(error);
-    await loadTasks();
-    toast(`Done: "${t.title}"`, async () => {
-      await sb.from('tasks').update({ status: t.status, completed_at: null }).eq('id', id);
-      await loadTasks();
-    });
+  $('#list').addEventListener('keydown', (e) => {   // Enter selects, then Enter again edits; Esc steps back
+    const row = e.target.closest('[data-sel]');
+    if (!row || e.target !== row) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (selectedId === row.dataset.sel) { editingId = selectedId; selectedId = null; editor.reset(); renderList(); }
+      else { selectedId = row.dataset.sel; renderList(); $(`[data-sel="${row.dataset.sel}"]`)?.focus(); }
+    }
+    if (e.key === 'Escape' && selectedId) { selectedId = null; renderList(); }
   });
 
   // ---------- toast ----------
