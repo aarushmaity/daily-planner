@@ -4,127 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Planner</title>
-  <style>
-    :root { --muted: #6b7280; --line: #e5e7eb; --chip: #eef2ff; --chip-text: #3730a3; --warn: #fef3c7; }
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #111827; }
-    input, button { font: inherit; padding: .45rem .7rem; }
-    #qa { width: 100%; box-sizing: border-box; font-size: 1.05rem; border: 1px solid #d1d5db; border-radius: 8px; }
-    #chips { min-height: 1.8rem; margin: .4rem 0 1rem; display: flex; gap: .35rem; flex-wrap: wrap; }
-    .chip { background: var(--chip); color: var(--chip-text); border-radius: 999px; padding: .1rem .6rem; font-size: .85rem; }
-    .chip.warn { background: var(--warn); color: #92400e; }
-    .hint { color: var(--muted); font-size: .8rem; }
-    h3 { font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 1.4rem 0 .3rem; }
-    ul { list-style: none; padding: 0; margin: 0; }
-    li { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem 0; border-bottom: 1px solid var(--line); }
-    li input { margin-top: .25rem; width: 1.1rem; height: 1.1rem; }
-    .meta { color: var(--muted); font-size: .85rem; }
-    .must { font-weight: 600; }
-    #toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: #111827; color: #fff;
-      padding: .6rem 1rem; border-radius: 8px; display: none; gap: 1rem; align-items: center; }
-    #toast button { background: none; border: 1px solid #6b7280; color: #fff; border-radius: 6px; padding: .2rem .6rem; cursor: pointer; }
-    /* focus timer: ring + colors from the college planner */
-    .focus-card { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; display: flex; flex-direction: column; align-items: center; gap: .8rem; }
-    .focus-title { font-weight: 600; text-align: center; }
-    .focus-form { display: flex; flex-wrap: wrap; gap: .6rem 1rem; justify-content: center; align-items: flex-end; }
-    .focus-form label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted); gap: .2rem; }
-    .focus-form label.inline { flex-direction: row; align-items: center; gap: .4rem; }
-    .focus-form input[type=number] { width: 5.5rem; }
-    .focus-form label.wide { width: 100%; }
-    .focus-form textarea { font: inherit; padding: .45rem .7rem; width: 100%; box-sizing: border-box; resize: vertical; }
-    .focus-btns { display: flex; gap: .5rem; justify-content: center; width: 100%; }
-    .focus-btns button { border-radius: 20px; border: 1px solid #d1d5db; background: transparent; cursor: pointer; padding: .4rem 1.1rem; }
-    .focus-btns button.primary { background: #378ADD; border-color: #378ADD; color: #fff; }
-    .focus-meta { color: var(--muted); font-size: .85rem; }
-    .focus-prompt { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: center; background: #fef3c7; color: #92400e; border-radius: 10px; padding: .5rem .8rem; font-size: .9rem; }
-    .focus-prompt button { border: 1px solid #d97706; background: #fff; border-radius: 999px; cursor: pointer; padding: .25rem .8rem; font-size: .85rem; }
-    /* morning view */
-    .morning h4 { margin: .2rem 0 .4rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); display: flex; gap: .5rem; align-items: center; }
-    .morning h4 .linkish, .stats-head .linkish { border: none; background: none; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: .75rem; padding: 0; text-transform: none; letter-spacing: 0; }
-    .m-section { margin: .9rem 0; }
-    .m-first { background: #eef2ff; color: #3730a3; border-radius: 8px; padding: .5rem .8rem; margin: 0 0 .6rem; font-size: .9rem; }
-    .m-pick { display: block; padding: .25rem 0; font-size: .9rem; cursor: pointer; }
-    .m-pick input { margin-right: .4rem; }
-    .m-must { padding: .15rem 0; }
-    .m-cap { display: flex; align-items: center; gap: .7rem; font-size: .8rem; color: var(--muted); margin-bottom: .5rem; }
-    .m-cap-bar { flex: 1; height: 8px; background: #f3f4f6; border-radius: 999px; overflow: hidden; }
-    .m-cap-bar div { height: 100%; background: #378ADD; }
-    .m-blocks li { align-items: center; }
-    .m-time { color: var(--muted); font-size: .85rem; min-width: 8.5rem; font-variant-numeric: tabular-nums; }
-    .m-timepick { width: 8rem; padding: .2rem .3rem; }
-    .m-acts { display: flex; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
-    .m-acts button, .m-miss button { border: 1px solid #d1d5db; background: transparent; border-radius: 999px; cursor: pointer; padding: .15rem .6rem; font-size: .78rem; }
-    .m-acts button[data-a="accept"] { border-color: #378ADD; color: #378ADD; }
-    .m-accepted { background: #f0f9ff; }
-    .m-done > div { text-decoration: line-through; color: var(--muted); }
-    .m-miss, .m-cls { font-size: .9rem; padding: .2rem 0; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-    .stats-head > span { display: flex; gap: .4rem; }
-    /* edit a task: click its title */
-    .t-title { cursor: pointer; }
-    .t-title:hover { text-decoration: underline; text-decoration-color: #d1d5db; }
-    li.t-edit { display: block; background: #f9fafb; padding: .8rem; border-radius: 8px; }
-    li.t-edit input { width: auto; height: auto; margin-top: 0; }
-    .t-editform { justify-content: flex-start; }
-    .t-editform input:not([type=number]), .t-editform select { padding: .35rem .5rem; }
-    .t-editform .wide input { width: 100%; box-sizing: border-box; }
-    .focus-btns button.danger { background: #dc2626; border-color: #dc2626; color: #fff; }
-    .timer-ring { position: relative; width: 180px; height: 180px; }
-    .timer-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; }
-    .timer-display { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
-    .timer-display.break-mode, .timer-mode-label.break-mode { color: #1D9E75; }
-    .timer-mode-label { font-size: 10px; letter-spacing: 0.12em; color: var(--muted); }
-    .timer-ring-track { fill: none; stroke: rgba(26,23,20,0.08); stroke-width: 3; }
-    .timer-ring-fill { fill: none; stroke: #378ADD; stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
-    .timer-ring-fill.break-mode { stroke: #1D9E75; }
-    .start { border: 1px solid #d1d5db; background: transparent; border-radius: 999px; padding: .1rem .55rem; cursor: pointer; color: #378ADD; margin-left: auto; }
-    li > div { flex: 1; }
-    header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
-    header h1 { margin-right: auto; }
-    header button { border: 1px solid #d1d5db; background: transparent; border-radius: 8px; cursor: pointer; }
-    /* stats: stat cards from the college planner */
-    .stats-card { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; }
-    .stats-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .7rem; }
-    .stats-head button { border: 1px solid #d1d5db; background: transparent; border-radius: 8px; cursor: pointer; font-size: .8rem; }
-    .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-bottom: .8rem; }
-    .stat-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
-    .stat-card .n { font-size: 24px; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; }
-    .stat-card .l { font-size: 10px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
-    .stats-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
-    .stats-table th { text-align: left; font-size: .75rem; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: .3rem .4rem; }
-    .stats-table td { padding: .35rem .4rem; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-    /* calendar strip */
-    .cal-strip { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 1rem; }
-    .cal-strip button { border: 1px solid #d1d5db; background: transparent; border-radius: 8px; cursor: pointer; font-size: .85rem; }
-    #cheat { margin: 0 0 .5rem; }
-    #cheat summary { cursor: pointer; }
-    .cheat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .4rem 1.5rem; margin-top: .6rem; color: #374151; font-size: .82rem; }
-    .cheat-grid h4 { margin: .3rem 0 .2rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-    .cheat-grid code { background: #f3f4f6; border-radius: 4px; padding: 0 .3rem; }
-    .cheat-grid div { line-height: 1.7; }
-    .cal-list { list-style: none; padding: 0; margin: .2rem 0 0; width: 100%; font-size: .85rem; }
-    .cal-list li { border: none; padding: .15rem 0; display: block; }
-    .cal-list .cal-time { color: var(--muted); display: inline-block; min-width: 8.5rem; font-variant-numeric: tabular-nums; }
-    .cal-list .cal-free { color: var(--muted); }
-    .cal-strip button.linkish { border: none; color: var(--muted); font-size: .75rem; margin-left: auto; text-decoration: underline; }
-  </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/quicksand@5.1.1/600.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/quicksand@5.1.1/700.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/outfit@5.1.1/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/outfit@5.1.1/500.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/outfit@5.1.1/600.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/caveat@5.1.1/500.css">
+  <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-<header><h1>Planner</h1><button id="todaybtn" hidden>Today</button><button id="logbtn" hidden>Log time</button><button id="reflectbtn" hidden>Reflect</button><button id="statsbtn" hidden>Stats</button><button id="signout" hidden>Sign out</button></header>
-<div id="auth"></div>
+<div id="page">
+  <div class="topbar">
+    <h1>Planner</h1>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Sections" hidden>
+      <button type="button" role="tab" data-tab="today" aria-selected="true" aria-controls="pane-today">Today</button>
+      <button type="button" role="tab" data-tab="week" aria-selected="false" aria-controls="pane-week" tabindex="-1">Week</button>
+      <button type="button" role="tab" data-tab="log" aria-selected="false" aria-controls="pane-log" tabindex="-1">Log time</button>
+      <button type="button" role="tab" data-tab="reflect" aria-selected="false" aria-controls="pane-reflect" tabindex="-1">Reflect</button>
+      <button type="button" role="tab" data-tab="stats" aria-selected="false" aria-controls="pane-stats" tabindex="-1">Stats</button>
+    </div>
+    <span class="spacer"></span>
+    <button id="signout" class="linkbtn" type="button" hidden>Sign out</button>
+  </div>
+  <div id="auth" class="sheet"></div>
 
-<main id="app" hidden>
-  <section id="morning"></section>
-  <section id="calendar"></section>
-  <section id="logtime"></section>
-  <section id="reflect"></section>
-  <section id="stats"></section>
-  <section id="focus"></section>
-  <form id="qaform" autocomplete="off">
-    <input id="qa" placeholder="hw 12.3 #calc x15 ~45m fri !" aria-label="Quick add">
-  </form>
-  <div id="chips"></div>
-  <details id="cheat" class="hint"><summary>#course · @type · ~45m · x15 problems · ! must / ? could · fri, tomorrow 4pm · <u>show all</u></summary><div id="cheatbody"></div></details>
-  <div id="list"></div>
-</main>
+  <main id="app" hidden>
+    <!-- the timer shows above every tab while a session runs (full-screen focus comes later) -->
+    <section id="focus" class="sheet"></section>
+
+    <div class="pane" id="pane-today" role="tabpanel" aria-label="Today">
+      <div class="sheet">
+        <div class="pane-head"><h2>Today</h2><button id="todaybtn" class="btn" type="button">Plan my day</button></div>
+        <section id="morning"></section>
+        <section id="calendar"></section>
+        <form id="qaform" autocomplete="off">
+          <input id="qa" placeholder="hw 12.3 #calc x15 ~45m fri !" aria-label="Quick add">
+        </form>
+        <div id="chips"></div>
+        <details id="cheat" class="hint"><summary>#course · @type · ~45m · x15 problems · ! must / ? could · fri, tomorrow 4pm · <u>show all</u></summary><div id="cheatbody"></div></details>
+        <div id="list"></div>
+      </div>
+    </div>
+    <div class="pane" id="pane-week" role="tabpanel" aria-label="Week" hidden>
+      <div class="sheet"><div class="pane-head"><h2>Week</h2></div>
+        <p class="soon">The week page comes in a later update. Your full task list is on Today for now.</p></div>
+    </div>
+    <div class="pane" id="pane-log" role="tabpanel" aria-label="Log time" hidden><div class="sheet"><section id="logtime"></section></div></div>
+    <div class="pane" id="pane-reflect" role="tabpanel" aria-label="Reflect" hidden><div class="sheet"><section id="reflect"></section></div></div>
+    <div class="pane" id="pane-stats" role="tabpanel" aria-label="Stats" hidden><div class="sheet"><section id="stats"></section></div></div>
+  </main>
+</div>
 
 <div id="toast"><span id="toastmsg"></span><button id="undo">Undo</button></div>
 
@@ -152,12 +81,12 @@
   let editingId = null;         // task open in the edit form
   let confirmingDelete = false;
   const stats = createStats({ sb, esc, showError });
-  const reflect = createReflect({ sb, esc, toast, showError });
+  const reflect = createReflect({ sb, esc, toast, showError, onClose: () => showTab('today') });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
     getPauseCheckMin: () => settings?.pause_check_min ?? 15 });
   const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
-    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); } });
+    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); }, onClose: () => showTab('today') });
   const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
     onChange: () => loadTasks() });
   const IMPORTANCE_RANK = { must: 0, should: 1, could: 2 };
@@ -167,14 +96,11 @@
   function renderSignedOut() {
     $('#app').hidden = true;
     $('#signout').hidden = true;
-    $('#statsbtn').hidden = true;
-    $('#reflectbtn').hidden = true;
-    $('#logbtn').hidden = true;
-    $('#todaybtn').hidden = true;
+    $('#tabs').hidden = true;
     $('#auth').innerHTML = `
         <form id="signin">
-          <input id="email" type="email" placeholder="you@gmail.com" required>
-          <button>Email me a sign-in link</button>
+          <input id="email" type="email" placeholder="you@gmail.com" required aria-label="Email">
+          <button class="btn primary">Email me a sign-in link</button>
         </form>
         <p id="msg"></p>`;
     $('#signin').onsubmit = async (e) => {
@@ -191,10 +117,8 @@
     $('#auth').innerHTML = '';
     $('#app').hidden = false;
     $('#signout').hidden = false;
-    $('#statsbtn').hidden = false;
-    $('#reflectbtn').hidden = false;
-    $('#logbtn').hidden = false;
-    $('#todaybtn').hidden = false;
+    $('#tabs').hidden = false;
+    showTab('today');
     const { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
     settings = settingsRow;
     const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');
@@ -209,12 +133,40 @@
   }
 
   $('#signout').onclick = () => sb.auth.signOut();
-  $('#reflectbtn').onclick = () => reflect.toggle();
-  $('#logbtn').onclick = () => logtime.toggle();
   $('#todaybtn').onclick = () => morning.toggle();
-  $('#statsbtn').onclick = async () => { $('#statsbtn').textContent = (await stats.toggle()) ? 'Hide stats' : 'Stats'; };
-  sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
 
+  // ---------- tabs: each existing panel lives under its tab ----------
+  const PANES = { today: '#pane-today', week: '#pane-week', log: '#pane-log', reflect: '#pane-reflect', stats: '#pane-stats' };
+  const tabBtns = () => [...document.querySelectorAll('#tabs [data-tab]')];
+  async function showTab(name) {
+    for (const [k, sel] of Object.entries(PANES)) $(sel).hidden = k !== name;
+    tabBtns().forEach((b) => { const on = b.dataset.tab === name; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+    // the panels open themselves the first time their tab is shown (and again if you closed one)
+    if (name === 'log' && !$('#logtime').innerHTML.trim()) logtime.toggle();
+    if (name === 'reflect' && !$('#reflect').innerHTML.trim()) await reflect.toggle();
+    if (name === 'stats') { if (!$('#stats').innerHTML.trim()) await stats.toggle(); else stats.refresh(); }
+    window.scrollTo({ top: 0 });
+  }
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+  $('#tabs').addEventListener('keydown', (e) => {   // arrow keys move between tabs
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const bs = tabBtns(), i = bs.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+    const j = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length;
+    e.preventDefault(); bs[j].focus(); showTab(bs[j].dataset.tab);
+  });
+
+  // ---------- screen size (doc O): lay out up to 1600px wide, then zoom the whole page to fill wider windows ----------
+  function fitPage() {
+    const w = document.documentElement.clientWidth, h = window.innerHeight;
+    const z = w >= 1100 ? Math.min(1.6, Math.max(1, w / 1600)) : 1;
+    const page = $('#page');
+    page.style.zoom = z;
+    page.style.width = w / z + 'px';
+    page.style.minHeight = h / z + 'px';
+  }
+  window.addEventListener('resize', fitPage);
+  fitPage();
+  sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
   // ---------- quick-add ----------
   function fmtDue(d) {
     if (!d) return null;
