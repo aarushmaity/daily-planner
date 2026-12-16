@@ -1,11 +1,15 @@
-// Focus timer — adapted from the college planner's Pomodoro (timestamp-based tick, chime, progress ring).
-// New: logs every session to focus_sessions so actual minutes feed the estimator.
-// Actual minutes = time spent in WORK phases only; pauses and breaks are excluded.
+// Focus mode (doc T, build step 8). The timer engine is adapted from the college planner's Pomodoro
+// (timestamp-based tick, chime, progress ring) and logs every session to focus_sessions so actual minutes feed
+// the estimator. Actual minutes = time spent in WORK phases only; pauses and breaks are excluded.
 // Guards: auto-pause when the page was asleep/closed too long, a check-in after a long pause,
 // "keep going or take 10?" every 50 min in Flex, and an editable minutes field at Finish.
+// The full-screen page around the timer (check-in, build animation, Today list, music, quick-add, orbs, closing)
+// is focusscreen.js; this file draws the main card into it and owns the session.
+import { createFocusScreen, ringSvg, RING_CIRC } from './focusscreen.js';
+import { dot, subjectOf } from './subjects.js';
 
 const MODES = { '25/5': [25, 5], '50/10': [50, 10], flex: null };
-const CIRC = 2 * Math.PI * 80;
+const CIRC = RING_CIRC;
 const LS_KEY = 'planner.focus.v1';
 const MODE_KEY = 'planner.focus.mode';
 
@@ -37,97 +41,121 @@ const fmtClock = (secs) => {
 const FLEX_CHECK_MIN = 50;
 const BREAK_MIN = 10;
 
-export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheckMin = () => 15 }) {
-    const root = document.getElementById('focus');
+export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheckMin = () => 15, loadToday, getCutoff, addTask }) {
     let s = null;        // the running session
     let interval = null;
     let pauseTimer = null;
+    let switchTo = null; // a task picked from the Today list while a session was running
     const fmtT = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const screen = createFocusScreen({
+        esc, loadToday, getCutoff, addTask,
+        onExit: () => exit(),
+        onPickTask: (t) => pick(t),
+    });
+    const root = screen.main;
+    const bar = document.getElementById('focusbar');
 
     const save = () => { try { s ? localStorage.setItem(LS_KEY, JSON.stringify(s)) : localStorage.removeItem(LS_KEY); } catch (e) {} };
     const loadLocal = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { return null; } };
+    const lastMode = () => { try { const m = localStorage.getItem(MODE_KEY); return m in MODES ? m : '25/5'; } catch (e) { return '25/5'; } };
+    const subOf = (t) => (t.subj !== undefined ? t.subj : subjectOf(t.courses));
+    const metaOf = (t) => [t.importance === 'must' ? 'must' : '', t.estimate_min ? `${t.estimate_min} min` : '',
+        t.due_at ? `due ${new Date(t.due_at).toLocaleDateString([], { weekday: 'short' })}` : ''].filter(Boolean).join(' · ');
 
     // work seconds so far, including the current running stretch
     const workSecs = () => s.workSeconds + (s.running && s.phase === 'work' ? (Date.now() - s.workRunStart) / 1000 : 0);
 
-    /* ── step 1: before starting ── */
-    function openSetup(task) {
-        if (s) { toast('Finish or discard the current session first.'); return; }
-        // carry over your own estimate from quick-add (~45m); it was a blind guess, so it doesn't anchor you
-        const gut = task.estimate_source === 'manual' && task.estimate_min ? task.estimate_min : '';
-        let lastMode = '25/5';
-        try { lastMode = localStorage.getItem(MODE_KEY) || lastMode; } catch (e) {}
-        const opt = (v, label) => `<option value="${v}"${v === lastMode ? ' selected' : ''}>${label}</option>`;
-        root.innerHTML = `
-      <div class="focus-card">
-        <div class="focus-title">${esc(task.title)}</div>
-        <form id="fsetup" class="focus-form">
-          <label>Your guess (min) <input id="f-gut" type="number" min="1" max="600" placeholder="e.g. 40" value="${gut}" required></label>
-          <label>Understanding <select id="f-und"><option value="">–</option>${[1, 2, 3, 4, 5].map((n) => `<option>${n}</option>`).join('')}</select></label>
-          <label>Problems <input id="f-units" type="number" min="0" value="${task.units ?? ''}"></label>
-          <label>Mode <select id="f-mode">${opt('25/5', '25/5')}${opt('50/10', '50/10')}${opt('flex', 'Flex')}</select></label>
-          <div class="focus-btns"><button type="button" id="f-cancel">Cancel</button><button class="primary">Start</button></div>
-        </form>
-        <p class="hint">Guess before you start. The app will learn how far off your guesses run.</p>
-      </div>`;
-        root.querySelector(gut ? '#f-und' : '#f-gut').focus();
-        root.querySelector('#f-cancel').onclick = () => (root.innerHTML = '');
-        root.querySelector('#fsetup').onsubmit = (e) => { e.preventDefault(); start(task); };
+    /* ── opening: Start on a task ── */
+    async function open(task) {
+        task = { ...task, subj: subOf(task) };
+        if (s) {                      // a session is already going: straight back to its timer
+            renderRunning();
+            await screen.openResume({ id: s.taskId, title: s.title, subj: s.subj });
+            return;
+        }
+        const a = await screen.openCheckin(task);
+        if (!a) return;
+        await start(task, a, { build: true });
     }
 
-    async function start(task) {
-        const mode = root.querySelector('#f-mode').value;
-        try { localStorage.setItem(MODE_KEY, mode); } catch (e) {}
+    // create the session; the timer only starts once the screen has finished building
+    async function start(task, a, { build }) {
+        const mode = lastMode();
         const row = {
-            task_id: task.id,
-            course_id: task.course_id ?? null,
-            task_type: task.type ?? null,
-            gut_estimate_min: parseInt(root.querySelector('#f-gut').value, 10) || null,
-            understanding_before: parseInt(root.querySelector('#f-und').value, 10) || null,
-            units_planned: root.querySelector('#f-units').value === '' ? null : parseInt(root.querySelector('#f-units').value, 10),
-            mode,
+            task_id: task.id, course_id: task.course_id ?? null, task_type: task.type ?? null,
+            gut_estimate_min: a.gut, understanding_before: a.und ?? null, units_planned: a.units ?? null, mode,
         };
         const { data, error } = await sb.from('focus_sessions').insert(row).select('id, started_at').single();
-        if (error) return showError(error);
-        const now = Date.now();
+        if (error) { showError(error); await screen.close(); return; }
         s = {
-            id: data.id, startedAt: data.started_at, taskId: task.id, title: task.title, mode,
-            unitsPlanned: row.units_planned, phase: 'work', running: true,
-            workSeconds: 0, workRunStart: now,
-            phaseEnd: MODES[mode] ? now + MODES[mode][0] * 60000 : null,
-            pausedLeft: null, lastSeen: now, nextCheck: FLEX_CHECK_MIN * 60, prompt: null,
+            id: data.id, startedAt: data.started_at, taskId: task.id, title: task.title, subj: task.subj, meta: metaOf(task), mode,
+            unitsPlanned: row.units_planned, phase: 'work', running: false, starting: true,
+            workSeconds: 0, workRunStart: null, phaseEnd: null,
+            pausedLeft: MODES[mode] ? MODES[mode][0] * 60 : null, lastSeen: Date.now(), nextCheck: FLEX_CHECK_MIN * 60, prompt: null, notes: '',
         };
         save();
         renderRunning();
-        run();
+        if (build) await screen.build(); else await screen.redraw(task.subj);
+        if (!s) return;
+        s.starting = false;
+        resume();
+        screen.refreshSide(s.taskId, { quiet: true });
     }
 
-    /* ── step 2: running ── */
+    /* ── the main card while a session runs ── */
     function renderRunning() {
+        const modes = [['25/5', '25 / 5'], ['50/10', '50 / 10'], ['flex', 'Flex']];
         root.innerHTML = `
-      <div class="focus-card">
-        <div class="focus-title">${esc(s.title)}</div>
-        <div class="timer-ring">
-          <svg viewBox="0 0 180 180" width="180" height="180">
-            <circle class="timer-ring-track" cx="90" cy="90" r="80"/>
-            <circle class="timer-ring-fill" id="t-ring" cx="90" cy="90" r="80"
-              stroke-dasharray="${CIRC}" stroke-dashoffset="0" transform="rotate(-90 90 90)"/>
-          </svg>
-          <div class="timer-center"><div class="timer-display" id="t-display">00:00</div><div class="timer-mode-label" id="t-label">FOCUS</div></div>
-        </div>
-        <div class="focus-meta" id="t-worked"></div>
-        <div class="focus-prompt" id="t-prompt" hidden></div>
-        <div class="focus-btns">
-          <button type="button" id="t-discard">Discard</button>
-          <button type="button" id="t-toggle" class="primary">Pause</button>
-          <button type="button" id="t-finish">Finish</button>
-        </div>
-      </div>`;
+      <div class="fm-task stg">${dot(s.subj, 40)}<div><div class="tt">${esc(s.title)}</div><div class="ss">${esc(s.meta || '')}</div></div></div>
+      <div id="fm-ringslot"><div class="ring">${ringSvg('t-ring')}<div class="ctr"><div class="dig" id="t-display">25:00</div><div class="lab" id="t-label">FOCUS</div></div></div></div>
+      <div class="focus-prompt fm-prompt" id="t-prompt" hidden></div>
+      <div class="stg"><div class="seg" id="t-mode" role="group" aria-label="Timer mode">${modes.map(([v, l]) => `<button type="button" data-m="${v}"${s.mode === v ? ' class="on"' : ''}>${l}</button>`).join('')}</div></div>
+      <div class="fbtns stg"><button class="btn" type="button" id="t-toggle">Pause</button><button class="btn fin" type="button" id="t-finish">Finish task</button><button class="btn" type="button" id="t-break">Take a break</button></div>
+      <div class="fm-worked stg" id="t-worked"></div>
+      <div class="notes stg"><div class="h">Session notes <button type="button" class="linkbtn" id="t-discard">discard this session</button></div>
+        <textarea id="t-notes" placeholder="what slowed you down, what to remember…">${esc(s.notes || '')}</textarea></div>`;
         root.querySelector('#t-toggle').onclick = () => (s.running ? pause() : resume());
-        root.querySelector('#t-finish').onclick = finish;
+        root.querySelector('#t-finish').onclick = () => finish();
+        root.querySelector('#t-break').onclick = takeBreak;
         root.querySelector('#t-discard').onclick = discard;
+        root.querySelector('#t-mode').onclick = (e) => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
+        let nt = 0;
+        root.querySelector('#t-notes').oninput = (e) => { s.notes = e.target.value; clearTimeout(nt); nt = setTimeout(save, 400); };
         paint();
         renderPrompt();
+    }
+
+    // Pomodoro / Flex on the focus screen. Switching starts a fresh work stretch in the new mode.
+    async function setMode(m) {
+        if (!s || s.mode === m || s.phase === 'break' || s.starting) return;
+        const now = Date.now();
+        if (s.running && s.phase === 'work') { s.workSeconds += (now - s.workRunStart) / 1000; s.workRunStart = now; }
+        s.mode = m;
+        if (MODES[m]) { s.phaseEnd = s.running ? now + MODES[m][0] * 60000 : null; s.pausedLeft = s.running ? null : MODES[m][0] * 60; }
+        else { s.phaseEnd = null; s.pausedLeft = null; s.nextCheck = Math.ceil(workSecs() / 60 / FLEX_CHECK_MIN + 0.0001) * FLEX_CHECK_MIN * 60; }
+        try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
+        save();
+        root.querySelectorAll('#t-mode [data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
+        paint();
+        const { error } = await sb.from('focus_sessions').update({ mode: m }).eq('id', s.id);
+        if (error) showError(error);
+    }
+
+    // Take a break: in Pomodoro, jump to this round's break; in Flex, the same 10-min break the 50-min check offers
+    function takeBreak() {
+        if (!s || s.starting) return;
+        const len = MODES[s.mode];
+        if (len && s.phase === 'work') {
+            if (!s.running) resume();
+            const now = Date.now();
+            s.workSeconds += (now - s.workRunStart) / 1000; s.workRunStart = null;
+            s.phase = 'break'; s.phaseEnd = now + len[1] * 60000;
+            save(); paint();
+        } else if (!len) {
+            if (s.running) pause();
+            s.breakUntil = Date.now() + BREAK_MIN * 60000; save();
+            armPauseCheck(); paint();
+        }
     }
 
     /* ── check-ins: away, long pause, 50-min in Flex ── */
@@ -189,27 +217,42 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     }
 
     function paint() {
+        paintBar();
         if (!s || !root.querySelector('#t-display')) return;
         const len = MODES[s.mode];
-        const isBreak = s.phase === 'break';
+        const isBreak = s.phase === 'break' || (!len && !s.running && s.breakUntil > Date.now());
         let shown, pct;
-        if (!len) { shown = workSecs(); pct = 1; }                       // flex: count up, full ring
-        else {
+        if (!len) {                                                          // flex: count up, full ring
+            shown = s.breakUntil > Date.now() && !s.running ? (s.breakUntil - Date.now()) / 1000 : workSecs(); pct = 1;
+        } else {
             const left = s.running ? (s.phaseEnd - Date.now()) / 1000 : s.pausedLeft;
-            const total = (isBreak ? len[1] : len[0]) * 60;
+            const total = (s.phase === 'break' ? len[1] : len[0]) * 60;
             shown = Math.ceil(left); pct = Math.max(0, left / total);
         }
-        const disp = root.querySelector('#t-display');
-        disp.textContent = fmtClock(shown);
-        disp.className = 'timer-display' + (isBreak ? ' break-mode' : '');
+        root.querySelector('#t-display').textContent = fmtClock(shown);
         const label = root.querySelector('#t-label');
-        label.textContent = !s.running ? 'PAUSED' : isBreak ? 'BREAK' : 'FOCUS';
-        label.className = 'timer-mode-label' + (isBreak ? ' break-mode' : '');
-        const ring = root.querySelector('#t-ring');
-        ring.style.strokeDashoffset = CIRC * (1 - pct);
-        ring.setAttribute('class', 'timer-ring-fill' + (isBreak ? ' break-mode' : ''));
-        root.querySelector('#t-worked').textContent = `Worked ${Math.floor(workSecs() / 60)} min`;
-        root.querySelector('#t-toggle').textContent = s.running ? 'Pause' : 'Resume';
+        const flexBreak = !len && !s.running && s.breakUntil > Date.now();
+        label.textContent = s.starting ? 'FOCUS' : flexBreak ? 'BREAK' : !s.running ? 'PAUSED' : s.phase === 'break' ? 'BREAK' : 'FOCUS';
+        root.querySelector('.ring').classList.toggle('break-mode', isBreak);
+        root.querySelector('#t-ring').style.strokeDashoffset = CIRC * (1 - pct);
+        root.querySelector('#t-worked').textContent = s.starting ? '' : `Worked ${Math.floor(workSecs() / 60)} min`;
+        root.querySelector('#t-toggle').textContent = s.running || s.starting ? 'Pause' : 'Resume';
+        const brk = root.querySelector('#t-break'); if (brk) brk.disabled = isBreak;
+    }
+
+    // the small bar on Today while a session exists and focus is closed
+    function paintBar() {
+        if (!bar) return;
+        if (!s || screen.isOpen()) { if (!bar.hidden) { bar.hidden = true; bar.innerHTML = ''; } return; }
+        const len = MODES[s.mode];
+        const t = !len ? fmtClock(workSecs()) : fmtClock(s.running ? (s.phaseEnd - Date.now()) / 1000 : s.pausedLeft);
+        const state = !s.running ? 'paused' : s.phase === 'break' ? 'on a break' : len ? 'left' : 'so far';
+        if (bar.hidden || !bar.querySelector('.fb-t')) {
+            bar.hidden = false;
+            bar.innerHTML = `${dot(s.subj, 22)}<span class="fb-n">${esc(s.title)}</span><span class="fb-t"></span><button class="btn sm primary" type="button">Back to focus</button>`;
+            bar.querySelector('button').onclick = () => open({ id: s.taskId, title: s.title, subj: s.subj });
+        }
+        bar.querySelector('.fb-t').textContent = `${t} ${state}`;
     }
 
     // timestamp-based tick (from the college planner): accurate even when the tab sleeps
@@ -266,7 +309,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
 
     function resume() {
         const now = Date.now();
-        if (s.phaseEnd) s.phaseEnd = now + s.pausedLeft * 1000;
+        if (MODES[s.mode] && s.pausedLeft != null) s.phaseEnd = now + s.pausedLeft * 1000;
         if (s.phase === 'work') s.workRunStart = now;
         s.pausedLeft = null;
         s.running = true;
@@ -275,29 +318,29 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         save(); run();
     }
 
-    /* ── step 3: finish ── */
-    function finish() {
+    /* ── finishing ── */
+    function finish({ outcome: preset } = {}) {
+        if (!s) return;
         if (s.running) pause();
         clearTimeout(pauseTimer);
         s.prompt = null;
         s.finishedAt = s.finishedAt || new Date().toISOString();
         save();
+        const partial = preset === 'partial';
         root.innerHTML = `
-      <div class="focus-card">
-        <div class="focus-title">${esc(s.title)}</div>
-        <form id="ffinish" class="focus-form">
-          <label>Minutes worked <input id="f-mins" type="number" min="0" step="1" value="${Math.round(s.workSeconds / 60)}" required></label>
-          <label>Outcome <select id="f-outcome"><option value="done">Done</option><option value="partial">Not done yet</option></select></label>
-          <label>Problems done <input id="f-done" type="number" min="0" value="${s.unitsPlanned ?? ''}"></label>
-          <label>Worth it? <select id="f-worth"><option value="needed">Needed</option><option value="partly">Partly</option><option value="not_needed">Didn't need</option></select></label>
-          <label class="inline"><input id="f-taskdone" type="checkbox" checked> Mark task done</label>
-          <label class="wide">Notes <textarea id="f-notes" rows="3" placeholder="What slowed you down, what to remember next time…"></textarea></label>
-          <div class="focus-btns"><button type="button" id="f-back">Back</button><button class="primary">Save</button></div>
-        </form>
-      </div>`;
+      <div class="fm-task in stg">${dot(s.subj, 40)}<div><div class="tt">${esc(s.title)}</div><div class="ss">${partial && switchTo ? `switching to ${esc(switchTo.title)}` : 'how did it go?'}</div></div></div>
+      <form id="ffinish" class="fm-finish">
+        <label>Minutes worked <input id="f-mins" type="number" min="0" step="1" value="${Math.round(s.workSeconds / 60)}" required></label>
+        <label>Outcome <select id="f-outcome"><option value="done"${partial ? '' : ' selected'}>Done</option><option value="partial"${partial ? ' selected' : ''}>Not done yet</option></select></label>
+        <label>Problems done <input id="f-done" type="number" min="0" value="${s.unitsPlanned ?? ''}"></label>
+        <label>Worth it? <select id="f-worth"><option value="needed">Needed</option><option value="partly">Partly</option><option value="not_needed">Didn't need</option></select></label>
+        <label class="inline"><input id="f-taskdone" type="checkbox"${partial ? '' : ' checked'}> Mark task done</label>
+        <label class="wide">Notes <textarea id="f-notes" rows="3" placeholder="What slowed you down, what to remember next time…">${esc(s.notes || '')}</textarea></label>
+        <div class="fbtns"><button class="btn" type="button" id="f-back">Back to the timer</button><button class="btn primary">Save</button></div>
+      </form>`;
         const outcome = root.querySelector('#f-outcome');
         outcome.onchange = () => (root.querySelector('#f-taskdone').checked = outcome.value === 'done');
-        root.querySelector('#f-back').onclick = () => { delete s.finishedAt; save(); renderRunning(); };
+        root.querySelector('#f-back').onclick = () => { delete s.finishedAt; switchTo = null; save(); renderRunning(); root.querySelectorAll('.stg').forEach((e) => e.classList.add('in')); };
         root.querySelector('#ffinish').onsubmit = async (e) => {
             e.preventDefault();
             // clamp so a slightly-behind device clock can't end a session before the server says it started
@@ -315,14 +358,60 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
                 notes: root.querySelector('#f-notes').value.trim() || null,
             }).eq('id', s.id);
             if (error) return showError(error);
-            if (root.querySelector('#f-taskdone').checked) {
+            const markDone = root.querySelector('#f-taskdone').checked;
+            if (markDone) {
                 const { error: e2 } = await sb.from('tasks').update({ status: 'done', completed_at: s.finishedAt }).eq('id', s.taskId);
                 if (e2) return showError(e2);
             }
             toast(`Logged ${Math.round(worked / 60)} min on "${s.title}"`);
-            s = null; save(); root.innerHTML = '';
+            const was = s.taskId;
+            s = null; save();
             onChange();
+            await screen.refreshSide(null, { quiet: true });
+            const next = switchTo || screen.nextTask(was);
+            switchTo = null;
+            if (next) renderNext(next);
+            else { root.innerHTML = ''; await screen.close(); }   // the last task: step 9's day-complete animation starts here
         };
+    }
+
+    // the next task: a one-line guess and Start (no full check-in)
+    function renderNext(t) {
+        t = { ...t, subj: subOf(t) };
+        screen.setColours(t.subj);
+        const est = t.estimate_source === 'manual' && t.estimate_min ? t.estimate_min : '';
+        root.innerHTML = `
+      <div class="fm-task stg in">${dot(t.subj, 40)}<div><div class="ss up">Up next</div><div class="tt">${esc(t.title)}</div><div class="ss">${esc(metaOf(t))}</div></div></div>
+      <form class="fm-nextform stg in" id="fnext">
+        <label>Your guess <input id="n-gut" type="number" min="1" max="600" value="${est}" placeholder="e.g. 40" required> min</label>
+        <button class="btn primary" type="submit">Start</button>
+      </form>
+      <button type="button" class="linkbtn fm-close" id="n-close">Close focus for now</button>`;
+        const inp = root.querySelector('#n-gut');
+        setTimeout(() => inp.focus({ preventScroll: true }), 50);
+        root.querySelector('#fnext').onsubmit = async (e) => {
+            e.preventDefault();
+            const gut = parseInt(inp.value, 10);
+            if (!gut) return;
+            await start(t, { gut }, { build: false });
+            root.querySelectorAll('.stg').forEach((x) => x.classList.add('in'));
+        };
+        root.querySelector('#n-close').onclick = () => screen.close();
+        screen.refreshSide(t.id, { quiet: true });
+    }
+
+    // a task picked from the Today list
+    function pick(t) {
+        if (s && !s.finishedAt) { switchTo = t; finish({ outcome: 'partial' }); return; }
+        if (s && s.finishedAt) { switchTo = t; return; }
+        renderNext(t);
+    }
+
+    // Exit focus: if the timer is running, ask first; a paused session stays and reopens from Start
+    async function exit() {
+        if (s && s.running) { screen.askExit(async () => { pause(); await screen.close(); paint(); }); return; }
+        await screen.close();
+        paint();
     }
 
     async function discard() {
@@ -330,27 +419,32 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         clearTimeout(pauseTimer);
         const { error } = await sb.from('focus_sessions').delete().eq('id', s.id);
         if (error) return showError(error);
-        s = null; save(); root.innerHTML = '';
+        s = null; save();
         toast('Session discarded');
+        await screen.close();
+        paint();
     }
 
-    /* ── restore after a refresh ── */
+    /* ── restore after a refresh: the session waits on Today's bar until you go back to it ── */
     async function restore() {
         const { data, error } = await sb.from('focus_sessions')
-            .select('id, started_at, task_id, mode, units_planned, tasks(title)')
+            .select('id, started_at, task_id, mode, units_planned, tasks(title, importance, estimate_min, due_at, courses(name, aliases))')
             .is('ended_at', null).order('started_at', { ascending: false }).limit(1);
         if (error) return showError(error);
         const open = data[0];
-        if (!open) { s = null; save(); return; }
+        if (!open) { s = null; save(); paint(); return; }
         const local = loadLocal();
         s = local && local.id === open.id ? local : {
             id: open.id, startedAt: open.started_at, taskId: open.task_id, title: open.tasks?.title ?? 'Session',
             mode: open.mode, unitsPlanned: open.units_planned, phase: 'work', running: false,
             workSeconds: 0, workRunStart: null, phaseEnd: null, pausedLeft: MODES[open.mode] ? MODES[open.mode][0] * 60 : null,
         };
-        if (s.finishedAt) return finish();
+        if (s.subj === undefined) s.subj = subjectOf(open.tasks?.courses);
+        if (s.meta === undefined && open.tasks) s.meta = metaOf(open.tasks);
+        if (s.starting) { s.starting = false; save(); }
         renderRunning();
         if (s.running) run(); else if (!s.prompt) armPauseCheck();
+        paint();
     }
 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
@@ -359,5 +453,5 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     const isRunning = () => !!(s && s.running);
     function pauseForReminder() { if (s && s.running) { pause(); paint(); } }
 
-    return { openSetup, restore, isRunning, pauseTimer: pauseForReminder };
+    return { open, restore, isRunning, pauseTimer: pauseForReminder };
 }

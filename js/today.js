@@ -144,7 +144,8 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
         const up = st.open.filter((t) => !inPlan.has(t.id) && (!filter || subjectOf(t.courses) === filter))
             .sort((a, b) => sortKey(a) - sortKey(b)).slice(0, 6);
         document.getElementById('t-coming').innerHTML = up.length
-            ? up.map((t) => `<button type="button" class="cu" data-task="${t.id}">${dot(subjectOf(t.courses), 24)}<span class="cu-t">${esc(t.title)}</span><span class="d">${when(t)}</span></button>`).join('')
+            ? up.map((t) => `<div class="cu-row"><button type="button" class="cu" data-task="${t.id}">${dot(subjectOf(t.courses), 24)}<span class="cu-t">${esc(t.title)}</span><span class="d">${when(t)}</span></button>`
+                + `<button type="button" class="cu-go" data-go="${t.id}" title="Start focus on this" aria-label="Start focus on ${esc(t.title)}"><span aria-hidden="true">▶</span></button></div>`).join('')
             : `<p class="hint">${filter ? 'Nothing coming up for this subject.' : 'All clear ahead.'}</p>`;
 
         // subject chips: click to filter; click while typing in quick-add to add its #tag
@@ -241,6 +242,8 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
         // keep the quick-add focused when a chip is pressed while typing
         document.getElementById('t-chips').addEventListener('mousedown', (e) => { if (document.activeElement?.id === 'qa' && e.target.closest('[data-subj]')) e.preventDefault(); });
         document.getElementById('t-coming').addEventListener('click', (e) => {
+            const go = e.target.closest('[data-go]');
+            if (go) { const t = st.open.find((x) => x.id === go.dataset.go); if (t) onStart(t); return; }
             const c = e.target.closest('[data-task]');
             if (c) onEditTask?.(c.dataset.task);
         });
@@ -251,5 +254,5 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
     // the "now" marker moves on its own
     setInterval(() => { if (st && document.visibilityState === 'visible' && !editingTask) render(); }, 60000);
 
-    return { refresh, render, setFilterListener: (fn) => { onFilter = fn; }, getFilter: () => filter, stopEditing: () => { editingTask = null; } };
+    return { refresh, render, getState: () => st, setFilterListener: (fn) => { onFilter = fn; }, getFilter: () => filter, stopEditing: () => { editingTask = null; } };
 }

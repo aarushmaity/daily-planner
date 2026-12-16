@@ -31,8 +31,8 @@
   <div id="auth" class="sheet"></div>
 
   <main id="app" hidden>
-    <!-- the timer shows above every tab while a session runs (full-screen focus comes later) -->
-    <section id="focus" class="sheet"></section>
+    <!-- while a focus session exists and focus mode is closed: its time and Back to focus -->
+    <div id="focusbar" class="card" hidden></div>
 
     <div class="pane wide" id="pane-today" role="tabpanel" aria-label="Today">
       <div class="today-grid">
@@ -98,14 +98,17 @@
   const reflect = createReflect({ sb, esc, toast, showError, onClose: () => showTab('today') });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
-    getPauseCheckMin: () => settings?.pause_check_min ?? 15 });
+    getPauseCheckMin: () => settings?.pause_check_min ?? 15,
+    loadToday: async () => { await today.refresh(); return today.getState(); },
+    getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00'),
+    addTask: (raw, day, opts) => addTask(raw, day, opts) });
   const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); }, onClose: () => showTab('today') });
   const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
     onChange: () => loadTasks() });
   const today = createToday({ sb, esc, toast, showError, calendar, fmtDue, getCourses: () => courses,
     editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },
-    onStart: (t) => { focus.openSetup(t); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+    onStart: (t) => focus.open(t),
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
     onEditTask: async (id) => { await showTab('week'); week.openTask(id); } });
   const week = createWeek({ sb, esc, toast, showError, calendar, getCourses: () => courses, addTask,
@@ -252,7 +255,9 @@
   }
 
   // add a task from quick-add text; dueDay (YYYY-MM-DD) is the default due date when the text gives none (week page "+ Add task")
-  async function addTask(raw, dueDay) {
+  // returns the parsed task once it's saved (false if not). planToday: a task with no date is planned for today
+  // (quick-add inside focus mode), so it shows up in today's list.
+  async function addTask(raw, dueDay, { planToday = false } = {}) {
     const p = parseQuickAdd(raw, courses, chrono);
     if (!p.title) return false;
     if (p.unknownTag) { toast(`No course called #${p.unknownTag}. Fix the tag or remove it.`); return false; }
@@ -270,6 +275,7 @@
       status: 'ready',
       raw_input: raw,
     };
+    if (planToday && !due) row.snoozed_until = new Date().toLocaleDateString('en-CA');
     const { data, error } = await sb.from('tasks').insert(row).select('id').single();
     if (error) { showError(error); return false; }
     await loadTasks();
@@ -277,7 +283,7 @@
       await sb.from('tasks').delete().eq('id', data.id);
       await loadTasks();
     });
-    return true;
+    return p;
   }
 
   $('#qaform').onsubmit = async (e) => {
