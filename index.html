@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/caveat@5.1.1/500.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/dancing-script@5.1.1/600.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/sacramento@5.1.1/400.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/gochi-hand@5.1.1/400.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
@@ -35,6 +36,7 @@
     <div id="focusbar" class="card" hidden></div>
 
     <div class="pane wide" id="pane-today" role="tabpanel" aria-label="Today">
+      <div id="donebanner" class="card" hidden></div>
       <div class="today-grid">
         <section class="card plan" id="t-plan" aria-label="Today's plan">
           <div class="plan-head"><h2>Today's plan</h2><div class="prog" id="t-prog"></div>
@@ -81,6 +83,7 @@
   import { createToday, greeting } from './js/today.js';
   import { createWeek } from './js/week.js';
   import { createReminders } from './js/reminders.js';
+  import { createDayEnd } from './js/dayend.js';
   import { shouldPlay, loadRecap, playSunrise } from './js/sunrise.js';
   import { subjectOf } from './js/subjects.js';
 
@@ -101,7 +104,11 @@
     getPauseCheckMin: () => settings?.pause_check_min ?? 15,
     loadToday: async () => { await today.refresh(); return today.getState(); },
     getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00'),
-    addTask: (raw, day, opts) => addTask(raw, day, opts) });
+    addTask: (raw, day, opts) => addTask(raw, day, opts),
+    dayEnd: { isDone: () => dayEnd.isDone(), play: (o) => dayEnd.play(o), finishNow: (o) => dayEnd.finishNow(o) } });
+  // the end of the day: day-complete animation, Finish for the day, Get ahead (doc N)
+  const dayEnd = createDayEnd({ sb, esc, onGetAhead: () => focus.getAhead(), onRest: () => focus.rest() });
+  if (/[?&]dayend\b/.test(location.search)) window.__dayEnd = dayEnd;   // for testing: ?dayend lets the console play it
   const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); }, onClose: () => showTab('today') });
   const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
@@ -161,6 +168,7 @@
     await focus.restore();
     calendar.refresh();
     reminders.start();
+    dayEnd.showBanner();
     await morning.autoOpen();
     if (!$('#morning').innerHTML) $('#qa').focus();
   }

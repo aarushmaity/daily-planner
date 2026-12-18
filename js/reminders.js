@@ -7,24 +7,8 @@ const LEAD_MIN = 5;
 const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');
 const hm = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const FIRED_KEY = () => `planner.reminders.${dayKey()}`;
-const SOUND_KEY = 'planner.sound';
-export const soundOn = () => { try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; } };
-const setSound = (on) => { try { localStorage.setItem(SOUND_KEY, on ? 'on' : 'off'); } catch { /* private mode */ } };
-
-// a soft two-note chime
-function chime() {
-    if (!soundOn()) return;
-    try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
-        [659.25, 880].forEach((f, i) => {
-            const o = ctx.createOscillator(), g = ctx.createGain();
-            o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
-            const t = ctx.currentTime + i * 0.18;
-            g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
-            o.start(t); o.stop(t + 0.75);
-        });
-    } catch { /* no audio */ }
-}
+import { chime, soundOn, setSound } from './sound.js';
+export { soundOn };
 
 export function createReminders({ calendar, esc, getCutoff, focus }) {
     const box = document.getElementById('remind');

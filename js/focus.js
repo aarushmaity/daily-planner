@@ -41,7 +41,7 @@ const fmtClock = (secs) => {
 const FLEX_CHECK_MIN = 50;
 const BREAK_MIN = 10;
 
-export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheckMin = () => 15, loadToday, getCutoff, addTask }) {
+export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheckMin = () => 15, loadToday, getCutoff, addTask, dayEnd }) {
     let s = null;        // the running session
     let interval = null;
     let pauseTimer = null;
@@ -51,6 +51,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         esc, loadToday, getCutoff, addTask,
         onExit: () => exit(),
         onPickTask: (t) => pick(t),
+        onFinishDay: () => finishDay(),
     });
     const root = screen.main;
     const bar = document.getElementById('focusbar');
@@ -371,7 +372,13 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
             const next = switchTo || screen.nextTask(was);
             switchTo = null;
             if (next) renderNext(next);
-            else { root.innerHTML = ''; await screen.close(); }   // the last task: step 9's day-complete animation starts here
+            else if (screen.isBonus()) finishDay();                       // no bonus tasks left: the glow, then the Finish scene
+            else {
+                const day = screen.dayStats();
+                // the last of today's tasks: the day-complete animation (once a day; a day with nothing done gets none)
+                if (day.done.length && !dayEnd.isDone()) { root.innerHTML = ''; dayEnd.play({ ...day, hasAhead: screen.hasUpcoming() }); }
+                else { root.innerHTML = ''; await screen.close(); }
+            }
         };
     }
 
@@ -399,6 +406,20 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         root.querySelector('#n-close').onclick = () => screen.close();
         screen.refreshSide(t.id, { quiet: true });
     }
+
+    // Get ahead (from the day-complete animation): focus again, in gold, with upcoming tasks by score
+    async function getAhead() {
+        await screen.showBonus();
+        const t = screen.nextTask(null);
+        if (t) renderNext(t); else finishDay();
+    }
+    // Finish for the day during the bonus round (or when it runs out): a short glow, then the Finish scene
+    async function finishDay() {
+        if (s && s.running) pause();
+        await dayEnd.finishNow(screen.dayStats());
+    }
+    // the Finish scene covers everything: close focus underneath it
+    function rest() { screen.hideNow(); root.innerHTML = ''; paint(); }
 
     // a task picked from the Today list
     function pick(t) {
@@ -453,5 +474,5 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     const isRunning = () => !!(s && s.running);
     function pauseForReminder() { if (s && s.running) { pause(); paint(); } }
 
-    return { open, restore, isRunning, pauseTimer: pauseForReminder };
+    return { open, restore, isRunning, pauseTimer: pauseForReminder, getAhead, rest };
 }

@@ -5,6 +5,8 @@
 // Ported from the approved prototype "Focus mode: opening test", Test 6 (focusproto/src.html).
 // focus.js owns the timer and draws the main card's contents into #fm-main; this module owns everything else.
 import { SUBJECTS, colorsOf, dot, stamp, subjectOf } from './subjects.js';
+import { score } from './scheduler.js';
+import { soundOn, setSound } from './sound.js';
 
 const CHECKIN_KEY = 'planner.focus.checkin';
 const RECENT_MS = 2 * 60 * 60 * 1000;          // a check-in counts for 2 hours
@@ -53,7 +55,7 @@ export function openPlaylist(name) {
     setTimeout(() => { window.removeEventListener('blur', onBlur); if (!left) window.open(`https://open.spotify.com/playlist/${id}`, '_blank', 'noopener'); }, 1200);
 }
 
-export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, onPickTask }) {
+export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, onPickTask, onFinishDay }) {
     const root = document.createElement('div');
     root.id = 'fm';
     root.hidden = true;
@@ -63,8 +65,8 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         <canvas id="fm-orbs"></canvas>
         <div id="fm-check" class="card" role="dialog" aria-label="Ready to focus?"></div>
         <div id="fm-fx">
-          <div class="fm-bar stg"><div class="dt" id="fm-date"></div>
-            <div class="r"><button class="btn sm" id="fm-mbtn" type="button">♪ Music</button><button class="btn sm" id="fm-exit" type="button">Exit focus</button>
+          <div class="fm-bar stg"><div class="dt"><span id="fm-date"></span><span class="fm-bonus">bonus round</span></div>
+            <div class="r"><button class="btn sm fm-finishday" id="fm-finishday" type="button">Finish for the day</button><button class="btn sm" id="fm-sound" type="button"></button><button class="btn sm" id="fm-mbtn" type="button">♪ Music</button><button class="btn sm" id="fm-exit" type="button">Exit focus</button>
               <div class="card" id="fm-mcard"><div class="h">Music for focus</div>${Object.keys(PLAYLISTS).map((p) => `<button type="button" class="pchip" data-play="${p}">♪ ${p}</button>`).join(' ')}
                 <div class="hint">Opens the playlist in the Spotify app</div></div></div></div>
           <div class="card" id="fm-exitask"><div class="q">Pause the timer and leave focus?</div>
@@ -83,7 +85,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     const $ = (s) => root.querySelector(s), $$ = (s) => [...root.querySelectorAll(s)];
     const pageEl = $('#fm-page'), check = $('#fm-check'), fx = $('#fm-fx'), edge = $('#fm-edge');
 
-    let open = false, task = null, st = null, items = [], orbs = [], orbRaf = 0, busy = false;
+    let open = false, task = null, st = null, items = [], todayItems = [], orbs = [], orbRaf = 0, busy = false, bonus = false;
 
     // ── scaling: the 1600 × 900 design fitted to the window
     function fit() {
@@ -97,7 +99,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     addEventListener('resize', () => { if (open) fit(); });
 
     function setColours(subj) {
-        const c = colorsOf(subj);
+        const c = bonus ? { dot: '#F2C96B', ink: '#9A6A12', tint: '#FBF0D2' } : colorsOf(subj);   // Get ahead: a soft gold ring
         root.style.setProperty('--sc', c.dot); root.style.setProperty('--si', c.ink); root.style.setProperty('--st', c.tint);
         edge.style.background = SUBJECTS[subj] ? c.ink : 'var(--ink)';
     }
@@ -156,9 +158,18 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         const nb = (st.blocks || []).filter((b) => b.tasks && !b.done && !doneTask(b.tasks) && +new Date(b.starts_at) > now && b.task_id !== currentId).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at))[0];
         $('#fm-nextbody').innerHTML = head + (nb ? `<div class="nxb">Next block: <b>${esc(nb.tasks.title)}</b> · ${hm(nb.starts_at)}</div>` : '');
     }
+    // Get ahead's list: upcoming open tasks that aren't part of today, by the scheduler's score
+    function upcomingItems() {
+        const now = new Date(), inToday = new Set(todayItems.filter((it) => it.kind === 'task').map((it) => it.task.id));
+        return (st.open || []).filter((t) => !inToday.has(t.id)).map(withSubj)
+            .sort((a, b) => score(b, now) - score(a, now)).slice(0, 12)
+            .map((t) => ({ kind: 'task', at: 0, time: t.due_at ? new Date(t.due_at).toLocaleDateString([], { weekday: 'short' }) : '', task: t, done: false }));
+    }
     async function refreshSide(currentId = task?.id, { quiet = false } = {}) {
         try { st = await loadToday(); } catch (e) { return; }
-        items = buildItems(currentId);
+        todayItems = buildItems(currentId);
+        items = bonus ? upcomingItems() : todayItems;
+        $('#fm-tlist h2').textContent = bonus ? 'Getting ahead' : 'Today';
         drawRows(currentId); drawNext(currentId);
         if (quiet) $$('#fm-rows .lr').forEach((r) => r.classList.add('stg', 'in'));
         syncOrbs();
@@ -177,7 +188,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
 
     // ── orbs: one faint node per task finished today, drifting at the right edge
     function syncOrbs() {
-        const done = items.filter((it) => it.kind === 'task' && it.done);
+        const done = todayItems.filter((it) => it.kind === 'task' && it.done);
         while (orbs.length < done.length) {
             const it = done[orbs.length], i = orbs.length;
             orbs.push({ c: colorsOf(it.task.subj).dot, x: 1515 + (i % 2) * 34, y: 170 + ((i * 137) % 600), r: 13, ph: Math.random() * 6, a: 0 });
@@ -226,6 +237,12 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         if (p) { openPlaylist(p.dataset.play); $('#fm-mcard').classList.remove('on'); return; }
         if (!e.target.closest('#fm-mcard,#fm-mbtn')) $('#fm-mcard').classList.remove('on');
     });
+
+    // ── sound on/off (one setting for every sound effect)
+    const paintSound = () => { $('#fm-sound').textContent = soundOn() ? 'Sound on' : 'Sound off'; };
+    $('#fm-sound').onclick = () => { setSound(!soundOn()); paintSound(); };
+    paintSound();
+    $('#fm-finishday').onclick = () => onFinishDay?.();
 
     // ── exit
     $('#fm-exit').onclick = () => onExit();
@@ -510,8 +527,38 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         busy = false;
     }
 
+    // the day-complete animation slid the screen away; put it back (Get ahead)
+    function resetSlide() {
+        for (const e of [$('#fm-fx'), $('#fm-orbs')]) { e.style.transform = ''; e.style.opacity = ''; }
+    }
+    function setBonus(on) { bonus = on; root.classList.toggle('bonus', on); if (task) setColours(task.subj); }
+    // after Get ahead: the screen comes back in gold with the upcoming list
+    async function showBonus() {
+        resetSlide(); setBonus(true);
+        await refreshSide(null);
+        fx.hidden = false;
+        const order = [$('.fm-bar'), $('#fm-main'), ...$$('#fm-main .stg'), $('#fm-tlist'), ...$$('#fm-rows .lr'), $('#fm-addform'), $('#fm-next')];
+        $('#fm-main').classList.add('stg');
+        order.forEach((e) => e.classList.remove('in'));
+        order.forEach((e, i) => setTimeout(() => e.classList.add('in'), reduced() ? 0 : 200 + i * 70));
+    }
+    // leave at once, under the Finish scene (no wipe: the scene already covers everything)
+    function hideNow() {
+        const page = document.getElementById('page');
+        page?.classList.remove('fm-away');
+        root.hidden = true; open = false; cancelAnimationFrame(orbRaf);
+        resetDom(); resetSlide(); setBonus(false);
+    }
+    // what today held, for the day-complete animation and the Finish scene
+    function dayStats() {
+        const tasks = todayItems.filter((it) => it.kind === 'task');
+        return { done: tasks.filter((it) => it.done).map((it) => ({ subj: it.task.subj })), total: tasks.length };
+    }
+    const hasUpcoming = () => upcomingItems().length > 0;
+
     return {
         openCheckin, openResume, build, redraw, close, askExit, refreshSide, nextTask, setColours,
+        resetSlide, setBonus, showBonus, hideNow, dayStats, hasUpcoming, isBonus: () => bonus,
         isOpen: () => open,
         main: $('#fm-main'),
     };
