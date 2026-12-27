@@ -122,6 +122,8 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         root.querySelector('#t-mode').onclick = (e) => { const b = e.target.closest('[data-m]'); if (b) setMode(b.dataset.m); };
         let nt = 0;
         root.querySelector('#t-notes').oninput = (e) => { s.notes = e.target.value; clearTimeout(nt); nt = setTimeout(save, 400); };
+        // the build animation brings these in one by one; any other redraw shows them straight away
+        if (!s.starting) root.querySelectorAll('.stg').forEach((e) => e.classList.add('in'));
         paint();
         renderPrompt();
     }

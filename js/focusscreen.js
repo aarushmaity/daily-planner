@@ -380,6 +380,8 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         await wipeIn();
         const order = [$('.fm-bar'), $('#fm-main'), ...$$('#fm-main .stg'), $('#fm-tlist'), ...$$('#fm-rows .lr'), $('#fm-addform'), $('#fm-next')];
         $('#fm-main').classList.add('stg');
+        order.forEach((e) => e.classList.remove('in'));
+        void root.offsetWidth;
         order.forEach((e, i) => setTimeout(() => e.classList.add('in'), reduced() ? 0 : i * 60));
         startOrbs();
         busy = false;

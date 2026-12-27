@@ -209,7 +209,15 @@
   }
   window.addEventListener('resize', fitPage);
   fitPage();
-  sb.auth.onAuthStateChange((_event, session) => (session ? renderSignedIn() : renderSignedOut()));
+  // Supabase re-announces the session when the tab comes back (token refresh, SIGNED_IN again). Only a real
+  // change of user re-runs the start-up; re-running it redrew the focus screen with its buttons hidden.
+  let signedInAs;   // undefined until the first event, so a signed-out start still shows the sign-in screen
+  sb.auth.onAuthStateChange((_event, session) => {
+    const id = session?.user?.id ?? null;
+    if (id === signedInAs) return;
+    signedInAs = id;
+    return id ? renderSignedIn() : renderSignedOut();
+  });
   // ---------- quick-add ----------
   function fmtDue(d) {
     if (!d) return null;
