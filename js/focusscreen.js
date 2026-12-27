@@ -325,7 +325,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     // ── opening: Today steps back, the off-white wipes in empty, then the check-in (or the timer) comes in
     async function wipeIn() {
         const page = document.getElementById('page');
-        root.hidden = false; fit(); open = true;
+        root.hidden = false; fit(); open = true; document.documentElement.classList.add('ov-focus');
         root.style.clipPath = 'inset(0 100% 0 0)';
         page?.classList.add('fm-away');
         if (reduced()) { root.style.clipPath = 'none'; return; }
@@ -522,7 +522,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
             await tween(550, (u) => { root.style.clipPath = `inset(0 0 0 ${u * 100}%)`; edge.style.left = `calc(${u * 100}% - 2px)`; edge.style.opacity = 1 - clamp((u - 0.8) / 0.2); }, eQ);
             edge.style.display = 'none';
         } else page?.classList.remove('fm-away');
-        root.hidden = true; root.style.clipPath = '';
+        root.hidden = true; root.style.clipPath = ''; document.documentElement.classList.remove('ov-focus');
         $$('#fm-fx .stg').forEach((e) => { e.style.transition = ''; e.style.opacity = ''; });
         open = false; cancelAnimationFrame(orbRaf);
         resetDom();
@@ -548,7 +548,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     function hideNow() {
         const page = document.getElementById('page');
         page?.classList.remove('fm-away');
-        root.hidden = true; open = false; cancelAnimationFrame(orbRaf);
+        root.hidden = true; open = false; cancelAnimationFrame(orbRaf); document.documentElement.classList.remove('ov-focus');
         resetDom(); resetSlide(); setBonus(false);
     }
     // what today held, for the day-complete animation and the Finish scene

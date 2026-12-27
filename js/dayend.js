@@ -714,6 +714,7 @@ export function createDayEnd({ sb, esc, onGetAhead, onRest }) {
             <div id="de-btns"><button id="de-finish" type="button">Finish for the day</button><button id="de-ahead" type="button">Get ahead</button></div></div>
           <div id="de-hint">Click anywhere to skip</div><div id="de-glow"></div>`;
         document.body.appendChild(root);
+        document.documentElement.classList.add('ov-dayend');
         addEventListener('resize', onResize);
     }
     function onResize() { A?.onResize(); F?.onResize(); }
@@ -721,6 +722,7 @@ export function createDayEnd({ sb, esc, onGetAhead, onRest }) {
         A?.stop(); F?.stop(); A = F = null; mode = null;
         removeEventListener('resize', onResize);
         root?.remove(); root = null;
+        document.documentElement.classList.remove('ov-dayend');
     }
 
     // the web: every fully completed past day

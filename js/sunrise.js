@@ -58,6 +58,7 @@ export function playSunrise(recap, day) {
     root.id = 'sunrise';
     root.innerHTML = '<canvas></canvas><div class="sr-paper"></div><div class="sr-stage"></div><div class="sr-hint">Click or press Space to skip ahead · Esc for Today</div>';
     document.body.appendChild(root);
+    document.documentElement.classList.add('ov-sunrise');
     document.body.classList.add('sunrise-wait');
 
     // beats: [key, seconds, overlap with the previous beat]
@@ -408,7 +409,7 @@ export function playSunrise(recap, day) {
         handOff();
         removeEventListener('keydown', onKey, true); removeEventListener('resize', onResize);
         root.classList.add('gone');
-        setTimeout(() => { root.remove(); resolve(); }, 250);
+        setTimeout(() => { root.remove(); document.documentElement.classList.remove('ov-sunrise'); resolve(); }, 250);
     }
     const skip = () => { if (T < S.read.s) T = S.read.s; else if (T < S.out.s) T = S.out.s; };
     function onKey(e) {
