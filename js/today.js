@@ -207,7 +207,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
             if (btn?.dataset.done) return setBlockDone(btn.dataset.done, true);
             if (btn?.dataset.unstamp) return setBlockDone(btn.dataset.unstamp, false);
             if (btn?.dataset.edit) { editingTask = st.blocks.find((b) => b.id === btn.dataset.edit)?.task_id; selected = null; editor.reset(); return render(); }
-            if (btn?.dataset.start) { const b = st.blocks.find((x) => x.id === btn.dataset.start); if (b?.tasks) onStart(b.tasks); return; }
+            if (btn?.dataset.start) { const b = st.blocks.find((x) => x.id === btn.dataset.start); if (b?.tasks) { selected = null; render(); onStart(b.tasks); } return; }
             if (e.target.closest('.t-edit')) return;
             const row = e.target.closest('[data-block]');
             if (!row) return;
