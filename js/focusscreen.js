@@ -335,6 +335,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         root.hidden = false; fit(); open = true; document.documentElement.classList.add('ov-focus');
         root.style.clipPath = 'inset(0 100% 0 0)';
         page?.classList.add('fm-away');
+        if (page) page.inert = true;   // Tab stays in focus mode (it was reaching Today's hidden buttons underneath)
         if (reduced()) { root.style.clipPath = 'none'; return; }
         edge.style.display = 'block'; edge.style.opacity = 1;
         await tween(650, (u) => { root.style.clipPath = `inset(0 ${100 - u * 100}% 0 0)`; edge.style.left = `calc(${u * 100}% - 4px)`; edge.style.opacity = 1 - clamp((u - 0.8) / 0.2); }, eQ);
@@ -525,10 +526,11 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
                 $('#fm-main').style.transition = 'opacity .2s'; $('#fm-main').style.opacity = 0;
             } else if (!check.hidden) { check.style.transition = 'opacity .18s'; check.style.opacity = 0; await wait(150); }
             page?.classList.remove('fm-away');
+            if (page) page.inert = false;
             edge.style.display = 'block'; edge.style.opacity = 1;
             await tween(550, (u) => { root.style.clipPath = `inset(0 0 0 ${u * 100}%)`; edge.style.left = `calc(${u * 100}% - 2px)`; edge.style.opacity = 1 - clamp((u - 0.8) / 0.2); }, eQ);
             edge.style.display = 'none';
-        } else page?.classList.remove('fm-away');
+        } else { page?.classList.remove('fm-away'); if (page) page.inert = false; }
         root.hidden = true; root.style.clipPath = ''; document.documentElement.classList.remove('ov-focus');
         $$('#fm-fx .stg').forEach((e) => { e.style.transition = ''; e.style.opacity = ''; });
         open = false; cancelAnimationFrame(orbRaf);
@@ -555,6 +557,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     function hideNow() {
         const page = document.getElementById('page');
         page?.classList.remove('fm-away');
+        if (page && !document.getElementById('de')) page.inert = false;   // under the Finish scene, it lets go of Today itself
         root.hidden = true; open = false; cancelAnimationFrame(orbRaf); document.documentElement.classList.remove('ov-focus');
         resetDom(); resetSlide(); setBonus(false);
     }

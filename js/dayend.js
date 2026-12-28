@@ -715,6 +715,7 @@ export function createDayEnd({ sb, esc, onGetAhead, onRest }) {
           <div id="de-hint">Click anywhere to skip</div><div id="de-glow"></div>`;
         document.body.appendChild(root);
         document.documentElement.classList.add('ov-dayend');
+        for (const id of ['page', 'fm']) { const e = document.getElementById(id); if (e) e.inert = true; }   // Tab stays in the scene
         addEventListener('resize', onResize);
     }
     function onResize() { A?.onResize(); F?.onResize(); }
@@ -723,6 +724,8 @@ export function createDayEnd({ sb, esc, onGetAhead, onRest }) {
         removeEventListener('resize', onResize);
         root?.remove(); root = null;
         document.documentElement.classList.remove('ov-dayend');
+        document.getElementById('fm')?.removeAttribute('inert');
+        if (document.getElementById('fm')?.hidden !== false) document.getElementById('page')?.removeAttribute('inert');   // focus mode still open (Get ahead) keeps Today inert
     }
 
     // the web: every fully completed past day
