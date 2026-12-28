@@ -283,14 +283,18 @@ export function playSunrise(recap, day) {
     gPaths.forEach((p, i) => { p.style.strokeDasharray = gLens[i]; });
     const GREET_MID_S = 1.55;
     const subEl = el(esc(document.getElementById('t-sub')?.textContent || ''), 0, 0, 700, 22, 'sr-sub');
+    subEl.style.transformOrigin = '0 0';
 
     // where the header's text really is: the pen origin and baseline of each word, read live (fonts load late)
     function penAt(span, g, H0) {
         if (!span) return null;
-        const mark = document.createElement('span'); mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+        // a 100px-wide mark at the pen origin: its left/top is the origin, its on-screen width gives the page's zoom.
+        // (The span's height can't be used for the font size: with line-height normal it depends on the font, and
+        // Sacramento's is much taller than Dancing Script's, so the name landed about 20% too big.)
+        const mark = document.createElement('span'); mark.style.cssText = 'display:inline-block;width:100px;height:0;vertical-align:baseline;margin-right:-100px';
         span.prepend(mark);
         const r = mark.getBoundingClientRect(); mark.remove();
-        const fontPx = span.getBoundingClientRect().height / (parseFloat(getComputedStyle(span).lineHeight) || parseFloat(getComputedStyle(span).fontSize) * 1.2) * parseFloat(getComputedStyle(span).fontSize);
+        const fontPx = parseFloat(getComputedStyle(span).fontSize) * (r.width / 100);
         const p = toStage(r.left, r.top), unit = fontPx / 100 / SC;   // stage px per glyph unit (glyphs are drawn at 100px)
         const s = unit * g.vb[3] / H0;
         return { x: p.x + g.vb[0] * unit, y: p.y + g.vb[1] * unit, s };
@@ -360,9 +364,13 @@ export function playSunrise(recap, day) {
         const float = t >= S.write.e && rp < 1 ? Math.sin((t - S.write.e) * 1.3) * 4 * (1 - rp) : 0;
         setT(gWrap, gx, gy + float, gs);
         setT(nWrap, nx, ny + float + (1 - np) * 30 * ns, ns, eS(clamp(np * 1.25)));
+        // the date line under the greeting: Today fills it in while the animation is already playing, so copy it live
+        const subTxt = document.getElementById('t-sub')?.textContent || '';
+        if (subEl.textContent !== subTxt) subEl.textContent = subTxt;
         const subR = document.getElementById('t-sub')?.getBoundingClientRect();
         const so = eS(clamp((rp - 0.8) / 0.2)); const sp = subR ? toStage(subR.left, subR.top) : { x: 62, y: 108 };
-        setT(subEl, sp.x, sp.y + (1 - so) * 10, 1, so * (1 - show));
+        const subK = (parseFloat(document.getElementById('page')?.style.zoom) || 1) / SC;   // the page is zoomed to the window; the stage is scaled on its own
+        setT(subEl, sp.x, sp.y + (1 - so) * 10, subK, so * (1 - show)); vis(subEl, so > 0);
         if (show >= 1) { gWrap.style.opacity = 0; nWrap.style.opacity = 0; }
 
         // recap cards: slide in from the left, bottom and right edges, then leave through the right edge
