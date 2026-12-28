@@ -29,7 +29,7 @@ const fmt = (m) => { const h = Math.floor(m / 60), mm = m % 60, h12 = ((h + 11) 
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`);
 const TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5"/></svg>';
 
-export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings, onChange }) {
+export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings, onChange, dayModes }) {
     const root = document.getElementById('morning');
     let open = false;
     let st = null;          // loaded data
@@ -175,7 +175,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
             done: b.state === 'done', orig: { s: minOfDay(b.starts_at), task: b.task_id },
         }));
         blocks.forEach((b) => { b.orig.len = b.len; });
-        const r = planDay({ tasks: st.tasks, events: st.events || [], accepted: st.saved, mustDoIds: picks, now: new Date(), settings: cfg, ratio: st.ratio.ratio });
+        const r = planDay({ tasks: st.tasks, events: st.events || [], accepted: st.saved, mustDoIds: picks, now: new Date(), settings: cfg, ratio: st.ratio.ratio, modes: dayModes?.all() });
         r.blocks.forEach((b) => blocks.push({ id: ++uid, task: b.task.id, s: minOfDay(b.start), len: Math.round((b.end - b.start) / MIN) }));
         st.pool = [...new Set([...picks, ...r.blocks.map((b) => b.task.id), ...r.unscheduled.map((u) => u.task.id), ...blocks.map((b) => b.task)])].filter((id) => st.byId[id]);
         st.removed = [];
@@ -269,10 +269,13 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     }
 
     function renderSide() {
-        const free = (LAST - START) - busy.reduce((a, e) => a + Math.max(0, Math.min(e.e, LAST) - Math.max(e.s, START)), 0);
+        let free = (LAST - START) - busy.reduce((a, e) => a + Math.max(0, Math.min(e.e, LAST) - Math.max(e.s, START)), 0);
         const planned = blocks.reduce((a, b) => a + b.len, 0);
+        // a busy day (doc U): the hours you set are all there is
+        const mode = dayModes?.get(dayKey());
+        if (mode?.kind === 'busy') free = Math.min(free, mode.minutes || 0);
         root.querySelector('#m-capn').textContent = `${dur(planned)} of ${dur(free)}`;
-        root.querySelector('#m-capfree').textContent = `${dur(Math.max(0, free - planned))} still free`;
+        root.querySelector('#m-capfree').textContent = mode?.kind === 'busy' ? `busy day · ${dur(Math.max(0, free - planned))} left` : `${dur(Math.max(0, free - planned))} still free`;
         root.querySelector('#m-capbar').style.width = Math.min(100, (planned / Math.max(1, free)) * 100) + '%';
         const left = st.pool.map((id) => st.byId[id]).filter((t) => t && remaining(t) > 0);
         root.querySelector('#m-nf').innerHTML = left.length ? left.map((t) => {
@@ -546,6 +549,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     async function autoOpen() {
         const h = new Date().getHours();
         if (open || h < 5 || h >= 12) return;   // not between midnight and 5 AM: that's still last night
+        if (dayModes?.get(dayKey()).kind === 'rest') return;   // a rest day: nothing to plan (doc U)
         const { data } = await sb.from('daily_plans').select('day').eq('day', dayKey()).maybeSingle();
         if (!data) await toggle();
     }

@@ -85,6 +85,33 @@ export function freeIntervals(from, to, busy) {
     return out;
 }
 
+// Rest and busy days (doc U). modes = { days: { 'YYYY-MM-DD': { kind, minutes } }, weekly: { 0..6: { kind, minutes } } };
+// a day's own setting wins over the weekly one, and 'normal' un-rests a repeating day.
+export function dayMode(day, modes) {
+    const key = typeof day === 'string' ? day : ymd(day);
+    const own = modes?.days?.[key];
+    if (own) return own.kind === 'normal' ? { kind: 'normal', minutes: null } : own;
+    const wd = (typeof day === 'string' ? new Date(`${day}T12:00`) : new Date(day)).getDay();
+    return modes?.weekly?.[wd] || { kind: 'normal', minutes: null };
+}
+
+// The deadline the scheduler plans for. Work due on a rest day, or due before you'd start working on a day
+// that follows one, is treated as due at the cutoff of the last working day before it. The real due date
+// isn't changed; only the scheduler sees this one.
+export function effectiveDue(task, modes, settings) {
+    if (!task.due_at) return null;
+    const due = new Date(task.due_at);
+    if (!modes) return due;
+    const cfg = { ...DEFAULTS, ...(settings || {}) };
+    let day = startOfDay(due), moved = false;
+    const startOn = (d) => atTime(d, [0, 6].includes(d.getDay()) ? cfg.weekendStart : cfg.weekdayStart);
+    const prev = (d) => { const x = new Date(d); x.setDate(x.getDate() - 1); return x; };
+    // due before the day's work would start (a morning deadline) after a rest day: the work happens before the rest
+    if (due <= startOn(day) && dayMode(prev(day), modes).kind === 'rest') { day = prev(day); moved = true; }
+    for (let i = 0; i < 14 && dayMode(day, modes).kind === 'rest'; i++) { day = prev(day); moved = true; }
+    return moved ? atTime(day, cfg.cutoff) : due;
+}
+
 /**
  * Plan today.
  * @param o.tasks        open tasks: {id, title, due_at, importance, estimate_min, remaining_min, estimate_source, type, snoozed_until (planned day), courseName, area}
@@ -95,6 +122,7 @@ export function freeIntervals(from, to, busy) {
  * @param o.now          Date
  * @param o.settings     overrides for DEFAULTS
  * @param o.ratio        personal actual ÷ guess
+ * @param o.modes        rest and busy days (doc U): { days, weekly }, see dayMode
  * @returns {blocks, unscheduled, window, freeMin, plannedMin, acceptedMin}
  */
 export function planDay(o) {
@@ -117,10 +145,23 @@ export function planDay(o) {
         : 0;
     const acceptedMin = Math.round(accepted.filter((b) => b.end > from).reduce((n, b) => n + (Math.min(+b.end, +cutoff) - Math.max(+b.start, +from)), 0) / MIN);
 
-    // which tasks to plan, in order
+    // rest and busy days (doc U): nothing on a rest day; a busy day only fills the minutes you set
+    const mode = dayMode(today, o.modes);
+    let capLeft = mode.kind === 'busy' ? Math.max(0, (mode.minutes || 0) - acceptedMin) : Infinity;
+    if (mode.kind === 'rest') {
+        return { blocks: [], unscheduled: [], window: { from, cutoff }, freeMin, acceptedMin, plannedMin: acceptedMin, mode };
+    }
+
+    // which tasks to plan, in order; due dates are the scheduler's own (moved earlier around rest days)
     const mustDo = o.mustDoIds || [];
     const skipped = new Set(o.skippedTaskIds || []);
-    const eligible = (o.tasks || []).filter((t) => !skipped.has(t.id) && !waitsForPlannedDay(t, now));
+    const real = new Map();
+    const eligible = (o.tasks || []).filter((t) => !skipped.has(t.id)).map((t) => {
+        const eff = o.modes ? effectiveDue(t, o.modes, cfg) : null;
+        const c = eff && +eff !== +new Date(t.due_at) ? { ...t, due_at: eff.toISOString() } : t;
+        real.set(c, t);
+        return c;
+    }).filter((t) => !waitsForPlannedDay(t, now));
     const inHorizon = (t) => mustDo.includes(t.id) || (t.due_at && dayDiff(new Date(t.due_at), now) <= cfg.horizonDays);
     const byScore = (a, b) => score(b, now) - score(a, now) || (Date.parse(a.due_at) || Infinity) - (Date.parse(b.due_at) || Infinity);
     // planned for today: right after the must-dos (the same boost as a kept leftover), even without a near due date
@@ -161,13 +202,13 @@ export function planDay(o) {
                 const rest = run >= cfg.maxBlock || cfg.maxBlock - run < Math.min(cfg.minChunk, need);
                 if (rest) start += cfg.breakMin * MIN;
                 const room = (b - start) / MIN;
-                const allowed = Math.min(need, cfg.maxBlock - (rest ? 0 : run), room);
+                const allowed = Math.min(need, cfg.maxBlock - (rest ? 0 : run), room, capLeft);
                 // no block shorter than the minimum, unless the whole task is that small
                 if (allowed >= cfg.minChunk || (allowed >= need && firstNeed < cfg.minChunk)) { put = { start, len: Math.floor(allowed) }; break; }
             }
             if (!put) break;
-            placed.push({ task_id: task.id, start: new Date(put.start), end: new Date(put.start + put.len * MIN), task });
-            need -= put.len;
+            placed.push({ task_id: task.id, start: new Date(put.start), end: new Date(put.start + put.len * MIN), task: real.get(task) || task });
+            need -= put.len; capLeft -= put.len;
         }
         // a short leftover (< 15 min) extends this task's last block if there's room, instead of becoming its own block
         if (need >= 1 && need < cfg.minChunk) {
@@ -178,7 +219,7 @@ export function planDay(o) {
                 if (!clash && newEnd <= planEnd) { mine.end = newEnd; need = 0; }
             }
         }
-        if (need >= 5) unscheduled.push({ task, minutes: Math.round(need) });
+        if (need >= 5) unscheduled.push({ task: real.get(task) || task, minutes: Math.round(need) });
     }
 
     placed.sort((a, b) => a.start - b.start);
@@ -189,6 +230,7 @@ export function planDay(o) {
         freeMin,
         acceptedMin,
         plannedMin: acceptedMin + Math.round(placed.reduce((n, b) => n + (b.end - b.start) / MIN, 0)),
+        mode,
     };
 }
 

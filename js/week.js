@@ -5,6 +5,7 @@
 // with Undo, so a deadline is never lost by accident.
 
 import { subjectOf, dot, stamp, colorsOf, SUBJECTS, SUBJECT_ORDER } from './subjects.js';
+import { modeLabel } from './daymodes.js';
 
 const ymd = (d) => d.toLocaleDateString('en-CA');
 const fromYmd = (s) => new Date(s + 'T12:00');
@@ -14,12 +15,15 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const fm = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') + 'm' : ''}` : `${m}m`);
 const hm = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-export function createWeek({ sb, esc, toast, showError, calendar, editor, getCourses, addTask, onChange }) {
+const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>';
+const LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function createWeek({ sb, esc, toast, showError, calendar, editor, getCourses, addTask, onChange, dayModes }) {
     const root = document.getElementById('week');
     let monday = mondayOf(new Date());
     let tasks = [], done = [], events = [], focusMins = {};
     let filter = new Set(SUBJECT_ORDER.concat(['none']));
-    let editing = null, adding = null;
+    let editing = null, adding = null, modeOpen = null, pendingDrop = null;
     let loaded = false;
 
     const todayYmd = () => ymd(new Date());
@@ -69,6 +73,42 @@ export function createWeek({ sb, esc, toast, showError, calendar, editor, getCou
           <span class="me">${t.importance === 'must' && !isDone ? '<span class="must">must</span> ' : ''}${esc(meta)}</span>${tag}</div></div>`;
     }
 
+    // ---------- rest and busy days (doc U) ----------
+    function dueOn(d) { return tasks.filter((t) => dueYmd(t) === d); }
+    function modeCard(d, mode) {
+        const wd = fromYmd(d).getDay(), rep = dayModes.weekly(wd), mins = mode.kind === 'busy' ? (mode.minutes || 60) : 60;
+        const due = dueOn(d), need = due.reduce((a, t) => a + (t.estimate_min || 30), 0);
+        // working days left before this one (today counts if it isn't a rest day)
+        let working = 0;
+        for (let x = fromYmd(todayYmd()); ymd(x) < d; x = addDays(x, 1)) if (dayModes.get(ymd(x)).kind !== 'rest') working++;
+        const warn = due.length && (mode.kind === 'rest' || (mode.kind === 'busy' && need > mins))
+            ? `<div class="wm-warn"><b>Due ${DAYS[(wd + 6) % 7]}:</b> ${due.map((t) => esc(t.title)).join(', ')}.
+                ${working ? (mode.kind === 'rest' ? " They'll be planned for the days before." : " There may not be room for all of it that day; the rest gets planned earlier.")
+                    : " There's no working day left before then, so it stays on this day."}</div>` : '';
+        return `<div class="wk-mode card" role="dialog" aria-label="${LONG[wd]} ${fromYmd(d).getDate()}">
+            <div class="seg" role="group">${[['normal', 'Normal'], ['rest', 'Rest day'], ['busy', 'Busy day']].map(([k, l]) => `<button type="button" data-mode="${k}"${mode.kind === k ? ' class="on"' : ''}>${l}</button>`).join('')}</div>
+            ${mode.kind === 'busy' ? `<div class="wm-hours"><span>Time you have</span><button type="button" class="step" data-hrs="-30" aria-label="30 minutes less">−</button><b>${fm(mins)}</b><button type="button" class="step" data-hrs="30" aria-label="30 minutes more">+</button></div>` : ''}
+            <label class="wm-rep${mode.kind === 'normal' && !rep ? ' off' : ''}"><input type="checkbox" data-repeat${rep ? ' checked' : ''}${mode.kind === 'normal' && !rep ? ' disabled' : ''}> Every ${LONG[wd]}</label>
+            ${warn}
+            <div class="wm-foot"><button type="button" class="btn sm" data-modeclose>Done</button></div></div>`;
+    }
+    function dropCard() {
+        return `<div class="wk-mode card wk-drop" role="dialog"><b>Plan this on your rest day?</b>
+            <div class="wm-foot"><button type="button" class="btn sm primary" data-drop="yes">Plan it</button><button type="button" class="btn sm" data-drop="no">Cancel</button></div></div>`;
+    }
+    async function setMode(d, kind, minutes) {
+        const before = dayModes.get(d), wd = fromYmd(d).getDay();
+        await dayModes.setDay(d, kind, minutes);
+        render();
+        if (kind !== before.kind) {
+            const dn = DAYS[(wd + 6) % 7];
+            toast(kind === 'rest' ? `${dn} is a rest day` : kind === 'busy' ? `${dn} is a busy day · ${fm(minutes)}` : `${dn} is a normal day`, async () => {
+                await dayModes.setDay(d, before.kind, before.minutes); render(); onChange?.();
+            });
+        }
+        onChange?.();
+    }
+
     function render() {
         if (!loaded) return;
         const show = (t) => filter.has(keyOf(t));
@@ -93,12 +133,18 @@ export function createWeek({ sb, esc, toast, showError, calendar, editor, getCou
             const evs = events.filter((e) => (e.allDay ? String(e.start).slice(0, 10) === d : ymd(new Date(e.start)) === d));
             const left = ts.reduce((a, t) => a + (t.estimate_min || 0), 0);
             const isToday = d === todayYmd(), past = d < todayYmd();
+            const mode = dayModes ? dayModes.get(d) : { kind: 'normal' };
             const allDone = (ds.length && !ts.length && past) || (isToday && ds.length && !ts.length);
             const foot = allDone ? `<span class="alldone">ALL DONE · ${fromYmd(d).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>${focusMins[d] ? `<span class="ld">${fm(Math.round(focusMins[d]))} focused</span>` : ''}`
                 : past ? (focusMins[d] ? `<span class="ld">${fm(Math.round(focusMins[d]))} focused</span>` : '')
+                    : mode.kind === 'rest' ? `<span class="ld">rest day${left ? ` · ~${fm(left)} here` : ''}</span>`
+                    : mode.kind === 'busy' ? `<span class="ld${left > (mode.minutes || 0) ? ' over' : ''}">~${fm(left)} of ${fm(mode.minutes || 0)}</span>`
                     : `<span class="ld">${left ? `~${fm(left)} ${isToday ? 'left' : 'planned'}` : 'nothing planned'}</span>`;
-            return `<section class="wcol${isToday ? ' today' : ''}${past ? ' past' : ''}" data-day="${d}" aria-label="${DAYS[i]}">
-              <div class="dh"><b>${DAYS[i]}</b><span>${fromYmd(d).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span></div>${isToday ? '<span class="pill">today</span>' : ''}
+            const label = modeLabel(mode);
+            return `<section class="wcol${isToday ? ' today' : ''}${past ? ' past' : ''}${mode.kind !== 'normal' ? ` ${mode.kind}` : ''}" data-day="${d}" aria-label="${DAYS[i]}${label ? `, ${label}` : ''}">
+              <div class="dh"${past ? '' : ` role="button" tabindex="0" data-dh="${d}" title="Rest or busy day" aria-expanded="${modeOpen === d}"`}><b>${DAYS[i]}</b><span>${fromYmd(d).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span></div>
+              ${isToday || label ? `<div class="pills">${isToday ? '<span class="pill">today</span>' : ''}${label ? `<span class="mpill ${mode.kind}">${mode.kind === 'rest' ? MOON : ''}${label}</span>` : ''}</div>` : ''}
+              ${modeOpen === d ? modeCard(d, mode) : ''}${pendingDrop && pendingDrop.day === d ? dropCard() : ''}
               ${evs.map((e) => `<span class="wev" title="${esc(e.title)}">${esc(e.title)}${e.allDay ? '' : ' · ' + hm(e.start)}</span>`).join('')}
               <div class="tasks">${ds.map((t) => card(t, true)).join('')}${ts.map((t) => card(t)).join('')}</div>
               <div class="foot">${foot}${past ? '' : adding === d
@@ -176,6 +222,13 @@ export function createWeek({ sb, esc, toast, showError, calendar, editor, getCou
             else { upd = { snoozed_until: day }; msg = day > due ? `Planned for ${dn(day)} · that's after it's due ${dn(due)}` : `Planned for ${dn(day)} · still due ${dn(due)}`; }
         }
         if (!upd) return;
+        // dropping onto a rest day asks first (doc U)
+        if (d.col && dayModes && dayModes.get(d.col.dataset.day).kind === 'rest') {
+            pendingDrop = { t, upd, old, msg, day: d.col.dataset.day }; modeOpen = null; render(); return;
+        }
+        await applyDrop({ t, upd, old, msg, before });
+    };
+    async function applyDrop({ t, upd, old, msg, before = snapshot() }) {
         Object.assign(t, upd);
         render(); flip(before);
         const { error } = await sb.from('tasks').update(upd).eq('id', t.id);
@@ -187,16 +240,53 @@ export function createWeek({ sb, esc, toast, showError, calendar, editor, getCou
         };
         toast(msg, undo);
         onChange?.();
-    };
+    }
     addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag);
 
     // keyboard: Enter on a task edits it
+    // the day card closes with Esc or a click anywhere outside it, wherever focus is
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && (modeOpen || pendingDrop)) { modeOpen = null; pendingDrop = null; render(); }
+    });
+    document.addEventListener('pointerdown', (e) => {
+        if ((modeOpen || pendingDrop) && !e.target.closest('.wk-mode, [data-dh]')) { modeOpen = null; pendingDrop = null; render(); }
+    });
+    root.addEventListener('change', async (e) => {
+        if (!e.target.matches('[data-repeat]')) return;
+        const d = e.target.closest('.wcol').dataset.day, wd = fromYmd(d).getDay(), mode = dayModes.get(d);
+        if (e.target.checked) {
+            await dayModes.setWeekly(wd, mode.kind, mode.minutes);
+            await dayModes.setDay(d, 'normal');                 // the weekly rule covers this day now
+            toast(`Every ${LONG[wd]} is a ${mode.kind === 'rest' ? 'rest' : 'busy'} day`);
+        } else {
+            await dayModes.setWeekly(wd, null);
+            await dayModes.setDay(d, mode.kind, mode.minutes);  // this week's day stays as it is
+            toast(`Stopped repeating · this ${LONG[wd]} stays a ${mode.kind === 'rest' ? 'rest' : mode.kind === 'busy' ? 'busy' : 'normal'} day`);
+        }
+        render(); onChange?.();
+    });
     root.addEventListener('keydown', (e) => {
+        const dh = e.target.closest('[data-dh]');
+        if (dh && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); modeOpen = modeOpen === dh.dataset.dh ? null : dh.dataset.dh; render(); return; }
         const el = e.target.closest('.wt');
         if (el && e.target === el && e.key === 'Enter' && !el.classList.contains('done')) { e.preventDefault(); editing = el.dataset.id; editor.reset(); render(); }
         if (e.key === 'Escape' && adding) { adding = null; render(); }
     });
-    root.addEventListener('click', (e) => {
+    root.addEventListener('click', async (e) => {
+        const dh = e.target.closest('[data-dh]');
+        if (dh) { modeOpen = modeOpen === dh.dataset.dh ? null : dh.dataset.dh; editing = adding = null; render(); return; }
+        const card = e.target.closest('.wk-mode');
+        if (card) {
+            const d = card.closest('.wcol').dataset.day, mode = dayModes.get(d);
+            const m = e.target.closest('[data-mode]');
+            if (m) { const k = m.dataset.mode; return setMode(d, k, k === 'busy' ? (mode.kind === 'busy' ? mode.minutes : 60) : null); }
+            const h = e.target.closest('[data-hrs]');
+            if (h) return setMode(d, 'busy', Math.max(30, Math.min(720, (mode.minutes || 60) + Number(h.dataset.hrs))));
+            if (e.target.closest('[data-modeclose]')) { modeOpen = null; render(); return; }
+            const dr = e.target.closest('[data-drop]');
+            if (dr) { const p = pendingDrop; pendingDrop = null; if (dr.dataset.drop === 'yes' && p) await applyDrop(p); else render(); return; }
+            return;
+        }
         const chip = e.target.closest('[data-chip]');
         if (chip) {
             const k = chip.dataset.chip;

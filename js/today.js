@@ -22,7 +22,7 @@ export function greeting(now = new Date()) {
     return h >= 5 && h < 15 ? 'good morning' : h >= 15 && h < 20 ? 'good afternoon' : 'good evening';
 }
 
-export function createToday({ sb, esc, toast, showError, calendar, fmtDue, editor, getCourses, onStart, onChange, onEditTask }) {
+export function createToday({ sb, esc, toast, showError, calendar, fmtDue, editor, getCourses, onStart, onChange, onEditTask, dayModes }) {
     const planBox = () => document.getElementById('t-rows');
     let st = null;
     let selected = null;        // block id
@@ -73,7 +73,9 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
 
         // header line under the greeting
         const sub = document.getElementById('t-sub');
-        if (sub) sub.textContent = `${now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${planned ? `${mins(planned)} planned` : 'nothing planned yet'}`;
+        const mode = dayModes?.get(dayKey()) || { kind: 'normal' };
+        if (sub) sub.textContent = `${now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${mode.kind === 'rest' && !planned ? 'rest day'
+            : planned ? `${mins(planned)} planned${mode.kind === 'busy' ? ` of ${mins(mode.minutes || 0)}` : ''}` : mode.kind === 'busy' ? `busy day · ${mins(mode.minutes || 0)}` : 'nothing planned yet'}`;
 
         // progress
         document.getElementById('t-prog').innerHTML = planned
@@ -93,7 +95,15 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
         ].sort((p, q) => p.s - q.s);
         const allDay = st.events.filter((e) => e.allDay);
         const box = planBox();
-        if (!rows.length) {
+        if (mode.kind === 'rest' && !st.blocks.length) {
+            // a rest day (doc U): nothing to plan, just what's on the calendar
+            const evs = rows.filter((r) => r.kind === 'e');
+            box.innerHTML = `<div class="restday"><span class="moon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></span>
+                <p class="empty-h">Rest day</p><p class="hint">Nothing's planned today. Anything due soon was planned for the days before.</p>
+                ${evs.length ? `<div class="rd-evs">${evs.map((r) => `<div class="tev"><span class="tm">${hm(r.ev.start)}</span>${esc(r.ev.title)}</div>`).join('')}</div>` : ''}
+                <button type="button" class="linkbtn" data-unrest>Plan something anyway</button></div>`;
+            box.querySelector('[data-unrest]').onclick = async () => { await dayModes.setDay(dayKey(), 'normal'); toast('Today is a normal day again'); render(); };
+        } else if (!rows.length) {
             box.innerHTML = `<div class="empty"><p class="empty-h">Nothing planned yet</p>
                 <p class="hint">Lay out your afternoon and the blocks land here.</p>
                 <button type="button" class="btn primary" data-plan>Plan my day</button></div>`;

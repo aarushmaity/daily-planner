@@ -84,6 +84,7 @@
   import { createWeek } from './js/week.js';
   import { createReminders } from './js/reminders.js';
   import { createDayEnd } from './js/dayend.js';
+  import { createDayModes } from './js/daymodes.js';
   import { shouldPlay, loadRecap, playSunrise } from './js/sunrise.js';
   import { subjectOf } from './js/subjects.js';
 
@@ -111,16 +112,19 @@
   if (/[?&]dayend\b/.test(location.search)) window.__dayEnd = dayEnd;   // for testing: ?dayend lets the console play it
   const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); }, onClose: () => showTab('today') });
-  const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings,
+  // rest and busy days (doc U)
+  const dayModes = createDayModes({ sb, showError });
+  const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings, dayModes,
     onChange: () => loadTasks() });
-  const today = createToday({ sb, esc, toast, showError, calendar, fmtDue, getCourses: () => courses,
+  const today = createToday({ sb, esc, toast, showError, calendar, fmtDue, getCourses: () => courses, dayModes,
     editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },
     onStart: (t) => focus.open(t),
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
     onEditTask: async (id) => { await showTab('week'); week.openTask(id); } });
-  const week = createWeek({ sb, esc, toast, showError, calendar, getCourses: () => courses, addTask,
+  const week = createWeek({ sb, esc, toast, showError, calendar, getCourses: () => courses, addTask, dayModes,
     editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },
     onChange: () => { today.refresh(); morning.refresh(); } });
+  dayModes.onChange(() => today.render());
   const reminders = createReminders({ calendar, esc, focus, getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00') });
   function setGreeting() { $('#greet .gm').textContent = greeting(); }
   setGreeting(); setInterval(setGreeting, 5 * 60000);
@@ -157,7 +161,7 @@
     // the morning animation plays over the page while Today loads underneath it
     const todayKey = new Date().toLocaleDateString('en-CA');
     if (shouldPlay(todayKey)) {
-      try { const recap = await loadRecap(sb, subjectOf); playSunrise(recap, todayKey); } catch (e) { console.warn('morning animation skipped', e); }
+      try { await dayModes.load(); const recap = await loadRecap(sb, subjectOf, dayModes); playSunrise(recap, todayKey); } catch (e) { console.warn('morning animation skipped', e); }
     }
     const { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
     settings = settingsRow;
@@ -165,6 +169,7 @@
     if (error) return showError(error);
     courses = data;
     renderCheat();
+    try { await dayModes.load(); } catch (e) { console.warn('rest days not loaded', e); }
     await loadTasks();
     await focus.restore();
     calendar.refresh();

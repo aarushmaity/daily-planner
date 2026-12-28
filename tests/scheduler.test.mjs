@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('../js/scheduler.js', import.meta.url), 'utf8');
-const { planDay, waitsForPlannedDay, plannedForToday } = await import('data:text/javascript,' + encodeURIComponent(src));
+const { planDay, waitsForPlannedDay, plannedForToday, dayMode, effectiveDue } = await import('data:text/javascript,' + encodeURIComponent(src));
 
 const now = new Date('2026-12-15T07:30:00');             // a Tuesday morning
 const ymd = (d) => d.toLocaleDateString('en-CA');
@@ -80,4 +80,44 @@ test('a block that ends just short of the stretch limit gets a break, not the re
     assert.equal(+r.blocks[0].start, +satAt(10, 0));
     assert.equal(+r.blocks[0].end, +satAt(10, 47));
     assert.equal(+r.blocks[1].start, +satAt(10, 57));             // a 10-min break, then the next task
+});
+// ── rest and busy days (doc U)
+const afternoon = new Date('2026-12-15T15:00:00');      // Tuesday, 3 PM
+const aDay = (n) => { const d = new Date(afternoon); d.setDate(d.getDate() + n); return d; };
+const aDue = (n, h = 23, m = 59) => { const d = aDay(n); d.setHours(h, m, 0, 0); return d.toISOString(); };
+
+test('nothing is planned on a rest day', () => {
+    const modes = { days: { [ymd(afternoon)]: { kind: 'rest' } }, weekly: {} };
+    const r = planDay({ tasks: [T('a', { due_at: aDue(1) }), T('b', { due_at: aDue(0) })], now: afternoon, ratio: 1, modes });
+    assert.equal(r.blocks.length, 0);
+    assert.equal(r.mode.kind, 'rest');
+});
+
+test('a busy day only fills the minutes you set', () => {
+    const modes = { days: { [ymd(afternoon)]: { kind: 'busy', minutes: 60 } }, weekly: {} };
+    const tasks = ['a', 'b', 'c'].map((id) => T(id, { due_at: aDue(1), estimate_min: 40 }));
+    const r = planDay({ tasks, now: afternoon, ratio: 1, modes });
+    const planned = r.blocks.reduce((n, b) => n + (b.end - b.start) / 60000, 0);
+    assert.ok(planned <= 60, `planned ${planned} min`);
+    assert.ok(planned >= 40);
+});
+
+test('work due on a rest day is planned the day before', () => {
+    // due Thursday, Thursday is a rest day: on Wednesday it counts as due today
+    const modes = { days: { [ymd(aDay(2))]: { kind: 'rest' } }, weekly: {} };
+    const t = T('chem', { due_at: aDue(2) });
+    const eff = effectiveDue(t, modes);
+    assert.equal(ymd(eff), ymd(aDay(1)));
+    // horizon 0 makes it plain: only things due today get suggested
+    const wed = aDay(1);
+    const r = planDay({ tasks: [t], now: wed, ratio: 1, modes, settings: { horizonDays: 0 } });
+    assert.deepEqual(order(r), ['chem']);
+    assert.equal(r.blocks[0].task.due_at, t.due_at);    // the real due date is untouched
+});
+
+test("a day's own setting beats the weekly rest rule", () => {
+    const sunday = '2026-12-20';
+    const modes = { days: { [sunday]: { kind: 'normal' } }, weekly: { 0: { kind: 'rest' } } };
+    assert.equal(dayMode(sunday, modes).kind, 'normal');
+    assert.equal(dayMode('2026-12-27', modes).kind, 'rest');
 });

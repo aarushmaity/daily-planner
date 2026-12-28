@@ -21,7 +21,7 @@ export function shouldPlay(day) {
 }
 
 // yesterday's numbers and last night's "first thing" for the recap cards
-export async function loadRecap(sb, subjectOf) {
+export async function loadRecap(sb, subjectOf, dayModes) {
     const y = new Date(); y.setDate(y.getDate() - 1); y.setHours(0, 0, 0, 0);
     const end = new Date(y); end.setDate(end.getDate() + 1);
     const yd = dayKey(y);
@@ -43,6 +43,7 @@ export async function loadRecap(sb, subjectOf) {
     const total = blocks.length, stamped = total ? doneBlocks.length : (doneR.data || []).length;
     return {
         yesterday: {
+            rest: dayModes?.get(yd).kind === 'rest' && !total && !stamped,
             label: y.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }),
             focused, focusedText: focused ? mins(focused) : '0m', stamped, total,
             subject, allDone: total > 0 && stamped === total,
@@ -307,8 +308,8 @@ export function playSunrise(recap, day) {
     const y = recap.yesterday;
     const cards = [];
     const A = el(`<div class="rc"><h3>Yesterday <span>${esc(y.label)}</span></h3><div class="rc-row">
-        <div data-ph class="rc-ph"></div><div><div class="rc-big">${y.total || y.focused ? esc(y.focusedText) : 'A quiet day'}</div>
-        <div class="muted">${y.total ? `focused · ${y.stamped} of ${y.total} stamped` : y.focused ? 'focused' : 'nothing was planned'}</div></div></div></div>`, 0, 0, 380, 200, 'sr-card');
+        <div data-ph class="rc-ph"></div><div><div class="rc-big">${y.rest ? 'Rest day' : y.total || y.focused ? esc(y.focusedText) : 'A quiet day'}</div>
+        <div class="muted">${y.rest ? 'you took the day off' : y.total ? `focused · ${y.stamped} of ${y.total} stamped` : y.focused ? 'focused' : 'nothing was planned'}</div></div></div></div>`, 0, 0, 380, 200, 'sr-card');
     cards.push(A);
     let B = null;
     if (recap.firstThing) {
