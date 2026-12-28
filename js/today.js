@@ -126,7 +126,8 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
             const t = st.blocks.find((b) => b.task_id === editingTask)?.tasks;
             if (holder && t) editor.wire(holder, t, () => { editingTask = null; render(); });
         }
-        box.querySelector('.tline.now')?.scrollIntoView({ block: 'nearest' });
+        // keep the open editor (with its Save button) in view; otherwise the "now" row
+        (box.querySelector('.t-edit') || box.querySelector('.tline.now'))?.scrollIntoView({ block: 'nearest' });
 
         renderRight();
     }
