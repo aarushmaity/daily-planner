@@ -144,6 +144,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
             st.tasks = st.tasks.filter((t) => !dropped.includes(t.id));
             toast(`Dropped ${dropped.length === 1 ? `"${st.byId[dropped[0]].title}"` : `${dropped.length} tasks`}`, async () => {
                 await sb.from('tasks').update({ status: 'ready' }).in('id', dropped);
+                dropped.forEach((id) => { delete choices[id]; });   // so the strip stops saying "dropped"
                 await reload(); onChange?.();
             });
         }
@@ -242,7 +243,12 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
               <b>${esc(e.title)}</b><span>${fmt(s)}–${fmt(en)}</span>${e.free ? '<span class="tag">free</span>' : '<span class="tag">calendar</span>'}</div>`);
         }
     }
-    function placeEl(el, b) { el.style.top = pct(b.s); el.style.height = (b.len / RANGE) * 100 + '%'; el.style.setProperty('--h', el.style.height); el.classList.toggle('short', b.len <= 30); }
+    // a block too short for two lines of text (read live: the track's height depends on the window and the day's range) uses the one-line layout
+    function placeEl(el, b) {
+        el.style.top = pct(b.s); el.style.height = (b.len / RANGE) * 100 + '%'; el.style.setProperty('--h', el.style.height);
+        const px = (b.len / RANGE) * (track?.clientHeight || 0);
+        el.classList.toggle('short', b.len <= 30 || (px > 0 && px < 40));
+    }
 
     function renderBlocks() {
         track.querySelectorAll('.blk').forEach((n) => n.remove());
