@@ -131,6 +131,7 @@
     $('#app').hidden = true;
     $('#signout').hidden = true;
     $('#tabs').hidden = true;
+    $('#t-sub').textContent = '';   // the date line held the signed-in day's plan
     $('#auth').innerHTML = `
         <form id="signin">
           <input id="email" type="email" placeholder="you@gmail.com" required aria-label="Email">

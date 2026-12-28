@@ -253,7 +253,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
     wire();
 
     // the "now" marker moves on its own
-    setInterval(() => { if (st && document.visibilityState === 'visible' && !editingTask) render(); }, 60000);
+    setInterval(() => { if (st && document.visibilityState === 'visible' && !editingTask && !document.getElementById('app').hidden) render(); }, 60000);
 
     return { refresh, render, getState: () => st, setFilterListener: (fn) => { onFilter = fn; }, getFilter: () => filter, stopEditing: () => { editingTask = null; } };
 }
