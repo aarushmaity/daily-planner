@@ -128,7 +128,8 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         for (const t of st.open || []) {
             if (seen.has(t.id)) continue;
             const dueToday = t.due_at && new Date(t.due_at).toLocaleDateString('en-CA') === today;
-            if ((st.mustIds || []).includes(t.id) || dueToday || t.snoozed_until === today || t.id === currentId) { out.push({ kind: 'task', at: Infinity, time: '', task: t, done: false }); seen.add(t.id); }
+            // the task you're on joins today's list, except in the bonus round: there it's an extra, not part of today
+            if ((st.mustIds || []).includes(t.id) || dueToday || t.snoozed_until === today || (t.id === currentId && !bonus)) { out.push({ kind: 'task', at: Infinity, time: '', task: t, done: false }); seen.add(t.id); }
         }
         // one row per task: later blocks of a task already listed just repeat it
         const byTask = new Map();
