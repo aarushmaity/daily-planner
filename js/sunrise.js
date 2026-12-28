@@ -4,7 +4,7 @@
 // thing you wrote last night. Then the recap leaves, the stamp flies into the stamp book card, the greeting settles
 // into the header and Today rises into place with the morning plan card open.
 // Ported from the approved prototype (morning/src.html, Test 16); the scene code is the prototype's own.
-// Plays on the first open before noon; click or Space skips to the recap, Esc skips to Today. Reduced motion
+// Plays on the first open between 5 AM and noon; click or Space skips to the recap, Esc skips to Today. Reduced motion
 // starts at the recap.
 import GLY from './glyphs.js';
 import { stamp as stampHtml } from './subjects.js';
@@ -15,7 +15,8 @@ const mins = (m) => { m = Math.round(m); return m >= 60 ? `${Math.floor(m / 60)}
 
 export function shouldPlay(day) {
     if (/[?&]sunrise\b/.test(location.search)) return true;   // for testing: ?sunrise plays it any time
-    if (new Date().getHours() >= 12) return false;
+    const h = new Date().getHours();
+    if (h < 5 || h >= 12) return false;   // after midnight it's still last night's planner day (doc N: the day runs until 4 AM)
     try { return !localStorage.getItem(KEY(day)); } catch { return false; }
 }
 

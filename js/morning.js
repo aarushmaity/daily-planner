@@ -544,7 +544,8 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
 
     // open automatically before noon until the must-dos are set for today
     async function autoOpen() {
-        if (open || new Date().getHours() >= 12) return;
+        const h = new Date().getHours();
+        if (open || h < 5 || h >= 12) return;   // not between midnight and 5 AM: that's still last night
         const { data } = await sb.from('daily_plans').select('day').eq('day', dayKey()).maybeSingle();
         if (!data) await toggle();
     }
