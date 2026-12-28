@@ -365,6 +365,9 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
             if (markDone) {
                 const { error: e2 } = await sb.from('tasks').update({ status: 'done', completed_at: s.finishedAt }).eq('id', s.taskId);
                 if (e2) return showError(e2);
+                // stamp the task's blocks on Today's plan too, so Today's progress and tomorrow's recap count it
+                // (if this fails, e.g. before migration 008, the task is still done; Today just shows it unstamped)
+                await sb.from('time_blocks').update({ state: 'done' }).eq('task_id', s.taskId).eq('day', new Date().toLocaleDateString('en-CA')).eq('state', 'accepted');
             }
             toast(`Logged ${Math.round(worked / 60)} min on "${s.title}"`);
             const was = s.taskId;
