@@ -45,6 +45,15 @@ h1, h2, h3, h4 { font-family: Quicksand, Outfit, sans-serif; }
 /* ---------- page and scaling (doc O): the page is laid out up to 1600px wide and zoomed to fill wider windows ---------- */
 #page { padding: 28px 56px 40px; transform-origin: 0 0; }
 @media (max-width: 1099px) { #page { padding: 20px 20px 32px; } }
+/* wide windows: the page is exactly one window tall and Today / the week fill what's left under the header
+   (and under the focus bar or the Done for today banner when they show), so nothing makes the page scroll */
+@media (min-width: 1100px) {
+  #page { display: flex; flex-direction: column; }
+  #app { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  #app > .pane.wide { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  #app > .pane.wide > #week { flex: 1 1 0; height: auto; min-height: 460px; }
+  #app > .pane.wide > .today-grid { flex: 1 1 0; height: auto; min-height: 360px; }
+}
 
 /* ---------- header and tab bar ---------- */
 .topbar { display: flex; align-items: center; gap: 24px; margin-bottom: 28px; flex-wrap: wrap; }
