@@ -692,11 +692,11 @@ body.de-rise #t-rows > *:nth-child(3) { animation-delay: .66s; } body.de-rise #t
 #donebanner .h { font: 700 20px Quicksand, sans-serif; }
 #donebanner .m { font-size: 14.5px; color: #5B5047; }
 #donebanner .db-pl { display: flex; gap: 8px; flex-wrap: wrap; }
-.pl { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px 5px 6px; border: 1.5px solid var(--ink); border-radius: 999px; background: #FFFDF8;
+#donebanner .pl { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px 5px 6px; border: 1.5px solid var(--ink); border-radius: 999px; background: #FFFDF8;
   font: 600 14px Quicksand, sans-serif; color: var(--ink); box-shadow: var(--shadow-sm); cursor: pointer; position: relative; top: 0; transition: top .15s ease-out, box-shadow .15s ease-out, background-color .15s; }
-.pl:hover { top: -2px; box-shadow: 0 4px 0 var(--ink); background: #FFF4DC; }
-.pl:active { top: 1px; box-shadow: 0 1px 0 var(--ink); transition-duration: .05s; }
-.pl i { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--ink); display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 13px; }
+#donebanner .pl:hover { top: -2px; box-shadow: 0 4px 0 var(--ink); background: #FFF4DC; }
+#donebanner .pl:active { top: 1px; box-shadow: 0 1px 0 var(--ink); transition-duration: .05s; }
+#donebanner .pl i { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--ink); display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 13px; }
 /* Get ahead: a soft gold ring and a "bonus round" label */
 #fm.bonus { --sc: #F2C96B; --si: #9A6A12; --st: #FBF0D2; }
 #fm .fm-bonus { display: none; font: 700 12px Quicksand, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: #9A6A12; background: #FBF0D2; border: 1.5px solid var(--ink); border-radius: 999px; padding: 3px 10px; margin-left: 10px; }
