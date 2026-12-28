@@ -71,3 +71,13 @@ test('a few minutes left after today\'s accepted blocks is close enough', () => 
     const r = planDay({ tasks: [T('a', { estimate_min: 38, due_at: due(1) })], accepted, now, ratio: 1 });
     assert.deepEqual(order(r), []);
 });
+
+test('a block that ends just short of the stretch limit gets a break, not the rest of the gap skipped', () => {
+    const sat = new Date('2026-12-19T09:00:00');                 // a Saturday: free from 10:00
+    const satAt = (h, m = 0) => { const d = new Date(sat); d.setHours(h, m, 0, 0); return d; };
+    const r = planDay({ tasks: [T('a', { estimate_min: 47, due_at: due(4), importance: 'must' }), T('b', { estimate_min: 40, due_at: due(4) })],
+        mustDoIds: ['a'], now: sat, ratio: 1 });
+    assert.equal(+r.blocks[0].start, +satAt(10, 0));
+    assert.equal(+r.blocks[0].end, +satAt(10, 47));
+    assert.equal(+r.blocks[1].start, +satAt(10, 57));             // a 10-min break, then the next task
+});

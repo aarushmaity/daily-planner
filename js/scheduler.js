@@ -156,9 +156,12 @@ export function planDay(o) {
             for (const [a, b] of slots) {
                 let start = a;
                 const run = runEndingAt(new Date(start));
-                if (run >= cfg.maxBlock) start += cfg.breakMin * MIN;          // breather after a long stretch
+                // breather after a long stretch, or when too little of the stretch is left for a real block
+                // (a 47-min block leaves 3 min: without the break, the whole rest of the gap was skipped)
+                const rest = run >= cfg.maxBlock || cfg.maxBlock - run < Math.min(cfg.minChunk, need);
+                if (rest) start += cfg.breakMin * MIN;
                 const room = (b - start) / MIN;
-                const allowed = Math.min(need, cfg.maxBlock - (run >= cfg.maxBlock ? 0 : run), room);
+                const allowed = Math.min(need, cfg.maxBlock - (rest ? 0 : run), room);
                 // no block shorter than the minimum, unless the whole task is that small
                 if (allowed >= cfg.minChunk || (allowed >= need && firstNeed < cfg.minChunk)) { put = { start, len: Math.floor(allowed) }; break; }
             }
