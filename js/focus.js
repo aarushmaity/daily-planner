@@ -468,6 +468,9 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         if (s.subj === undefined) s.subj = subjectOf(open.tasks?.courses);
         if (s.meta === undefined && open.tasks) s.meta = metaOf(open.tasks);
         if (s.starting) { s.starting = false; save(); }
+        // reloaded while the Finish form was open: the form is gone, so it's the timer again (a kept finishedAt made
+        // the Today list ignore clicks and capped the next Finish at the old time)
+        if (s.finishedAt) { delete s.finishedAt; save(); }
         renderRunning();
         if (s.running) run(); else if (!s.prompt) armPauseCheck();
         paint();
