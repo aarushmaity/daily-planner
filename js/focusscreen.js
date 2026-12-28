@@ -167,6 +167,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     }
     async function refreshSide(currentId = task?.id, { quiet = false } = {}) {
         try { st = await loadToday(); } catch (e) { return; }
+        curId = currentId;
         todayItems = buildItems(currentId);
         items = bonus ? upcomingItems() : todayItems;
         $('#fm-tlist h2').textContent = bonus ? 'Getting ahead' : 'Today';
@@ -174,6 +175,11 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         if (quiet) $$('#fm-rows .lr').forEach((r) => r.classList.add('stg', 'in'));
         syncOrbs();
     }
+    // What's next counts down ("in 9m"), so it's redrawn while the screen is open, and when you come back to the tab
+    let curId = null;
+    const tickNext = () => { if (open && st && document.visibilityState === 'visible') drawNext(curId); };
+    setInterval(tickNext, 30000);
+    document.addEventListener('visibilitychange', tickNext);
     // the next unfinished task after the current one, in plan order
     function nextTask(afterId) {
         const tasks = items.filter((it) => it.kind === 'task' && !it.done && it.task.id !== afterId);
