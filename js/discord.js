@@ -7,7 +7,7 @@ import { plannerDay } from './dayend.js';
 const HELPER = 'http://127.0.0.1:47823/status';
 const ON_KEY = 'planner.discord.on', OUTFIT_KEY = 'planner.discord.outfit', DONE_AT_KEY = 'planner.discord.doneAt';
 const HEARTBEAT = 30000;              // resend this often so the helper knows the page is still open
-const DONE_FOR = 30 * 60000;          // "done for today" stays up this long
+const DONE_UNTIL_HOUR = 9;            // "done for today" stays up overnight, until this hour the next morning
 const PAUSE_LIMIT = 15 * 60000;       // a pause longer than this counts as gone
 const GRACE = 60000;                  // between two tasks, keep the last status this long instead of blinking off
 const POMODORO = new Set(['25/5', '50/10']);
@@ -44,6 +44,14 @@ export function outfitToday() {
 }
 export const rerollOutfit = () => advance(read(OUTFIT_KEY)).today;
 
+// 9 AM on the calendar day after the planner day the day was finished on
+function nextMorning(day) { const t = new Date(`${day}T00:00:00`); t.setDate(t.getDate() + 1); t.setHours(DONE_UNTIL_HOUR, 0, 0, 0); return t.getTime(); }
+// once you're back in the planner on a new day, you're up: drop last night's "done for today"
+function wokeUp() {
+    const d = read(DONE_AT_KEY);
+    if (d?.until && d.day !== plannerDay()) write(DONE_AT_KEY, { ...d, until: 0 });
+}
+
 /* ── what the timer is doing right now; null = show nothing ── */
 export function readStatus(now = Date.now()) {
     const s = read('planner.focus.v1'), sec = (ms) => Math.floor(ms / 1000), subject = s?.subj || null;
@@ -54,10 +62,12 @@ export function readStatus(now = Date.now()) {
         return { scene: 'focus', subject, start: sec((s.workRunStart || now) - (s.workSeconds || 0) * 1000), end: null };
     }
     if (raw('planner.dayDone') === plannerDay()) {
-        let d = read(DONE_AT_KEY);
-        if (!d || d.day !== plannerDay()) { d = { day: plannerDay(), at: now }; write(DONE_AT_KEY, d); }
-        if (now - d.at < DONE_FOR) return { scene: 'done', start: null, end: null };
+        const d = read(DONE_AT_KEY);
+        if (!d || d.day !== plannerDay()) write(DONE_AT_KEY, { day: plannerDay(), at: now, until: nextMorning(plannerDay()) });
     }
+    const d = read(DONE_AT_KEY);
+    // hold = when the helper may stop showing it on its own, even if this page is closed or asleep
+    if (d?.until && now < d.until) return { scene: 'done', start: null, end: null, hold: sec(d.until) };
     if (!s) return null;
     if (s.breakUntil > now) return { scene: 'break', start: null, end: sec(s.breakUntil) };
     // when a 10-minute break runs out, the pause clock starts from the end of the break
@@ -97,6 +107,8 @@ export function createDiscordStatus() {
         write(ON_KEY, !!v); last = ''; ok = null;
         if (v) tick(); else send({ scene: 'off' });
     }
+    wokeUp();
+    for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { wokeUp(); tick(); }, { passive: true });
     setInterval(tick, 1000);
     addEventListener('storage', tick);
     document.addEventListener('visibilitychange', tick);
