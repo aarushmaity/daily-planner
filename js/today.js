@@ -10,7 +10,7 @@
 import { needMinutes, personalRatio } from './scheduler.js';
 import { subjectOf, dot, stamp, tintVars, colorsOf, SUBJECTS, SUBJECT_ORDER } from './subjects.js';
 
-import { plannerDay as dayKey, plannerDate } from './day.js';
+import { plannerDay as dayKey, plannerDate, takenOffToday, noteTakenOff } from './day.js';
 const hm = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
 const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}` : `${m}m`);
 const LOCAL_KEY = () => `planner.doneBlocks.${dayKey()}`;
@@ -74,7 +74,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
         // header line under the greeting
         const sub = document.getElementById('t-sub');
         const mode = dayModes?.get(dayKey()) || { kind: 'normal' };
-        if (sub) sub.textContent = `${now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${mode.kind === 'rest' && !planned ? 'rest day'
+        if (sub) sub.textContent = `${plannerDate().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })} · ${mode.kind === 'rest' && !planned ? 'rest day'
             : planned ? `${mins(planned)} planned${mode.kind === 'busy' ? ` of ${mins(mode.minutes || 0)}` : ''}` : mode.kind === 'busy' ? `busy day · ${mins(mode.minutes || 0)}` : 'nothing planned yet'}`;
 
         // progress
@@ -121,7 +121,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
                     const meta = [st.mustIds.includes(b.task_id) && 'must', `${len(b)}m`, t.due_at && `due ${fmtDue(t.due_at)}`].filter(Boolean).join(' · ');
                     const left = isNow ? Math.max(0, Math.round((r.e - now) / 60000)) : 0;
                     const acts = askFinish === b.id
-                        ? `<span class="row-acts ask"><span class="askq">Finished?</span><button type="button" class="btn sm primary" data-fin="yes">Finished</button><button type="button" class="btn sm" data-fin="more">More left</button></span>`
+                        ? `<span class="row-acts ask"><span class="askq">Finished?</span><button type="button" class="btn sm primary" data-fin="yes">Yes</button><button type="button" class="btn sm" data-fin="more">More left</button></span>`
                         : !sel ? '' : b.done
                         ? `<span class="row-acts"><button type="button" class="btn sm" data-unstamp="${b.id}">Unstamp</button><button type="button" class="btn sm" data-edit="${b.id}">Edit</button></span>`
                         : `<span class="row-acts"><button type="button" class="btn sm" data-start="${b.id}">▶ Start</button><button type="button" class="btn sm" data-edit="${b.id}">Edit</button><button type="button" class="btn sm primary" data-done="${b.id}">Done</button></span>`;
@@ -195,7 +195,8 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
             const mine = st.blocks.filter((x) => x.task_id === b.task_id);
             const coveredToday = mine.reduce((n, x) => n + (Date.parse(x.ends_at) - Date.parse(x.starts_at)) / 60000, 0);
             const allStamped = mine.every((x) => x.done);
-            const finished = allStamped && coveredToday + 5 >= needMinutes(t, st.ratio);
+            // minutes focus already took off remaining_min are part of these blocks: don't count them twice
+            const finished = allStamped && coveredToday - takenOffToday(t.id) + 5 >= needMinutes(t, st.ratio);
             // the last block is stamped but it looks like more is left: ask instead of guessing
             if (on && allStamped && !finished && t.status !== 'done') askFinish = b.id;
             if (on && finished && t.status !== 'done') {
@@ -228,10 +229,12 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
             const worked = st.blocks.filter((x) => x.task_id === t.id && x.done).reduce((n, x) => n + (Date.parse(x.ends_at) - Date.parse(x.starts_at)) / 60000, 0);
             const left = t.remaining_min ?? t.estimate_min;
             if (left) {
-                const rest = Math.max(10, Math.round(left - worked));
+                const fresh = Math.max(0, worked - takenOffToday(t.id));
+                const rest = Math.max(10, Math.round(left - fresh));
                 const { error } = await sb.from('tasks').update({ remaining_min: rest }).eq('id', t.id);
                 if (error) return showError(error);
                 t.remaining_min = rest;
+                noteTakenOff(t.id, fresh);
             }
             toast(`"${t.title}" stays open for another day`);
         }

@@ -19,3 +19,13 @@ export function plannerBounds(d = new Date()) {
     const end = new Date(start); end.setDate(end.getDate() + 1); end.setHours(DAY_START_HOUR, 0, 0, 0);
     return { start, end };
 }
+
+// minutes already taken off a task's remaining time today (focus "Not done yet", Finished? "More left"),
+// so stamping its block afterwards doesn't count the same minutes twice
+const TAKEN = 'planner.takenOff';
+function takenAll() { try { const v = JSON.parse(localStorage.getItem(TAKEN) || 'null'); return v && v.day === plannerDay() ? v : { day: plannerDay(), m: {} }; } catch { return { day: plannerDay(), m: {} }; } }
+export const takenOffToday = (taskId) => takenAll().m[taskId] || 0;
+export function noteTakenOff(taskId, min) {
+    const v = takenAll(); v.m[taskId] = (v.m[taskId] || 0) + Math.max(0, Math.round(min));
+    try { localStorage.setItem(TAKEN, JSON.stringify(v)); } catch { /* private mode */ }
+}

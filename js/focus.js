@@ -7,7 +7,7 @@
 // is focusscreen.js; this file draws the main card into it and owns the session.
 import { createFocusScreen, ringSvg, RING_CIRC } from './focusscreen.js';
 import { dot, subjectOf } from './subjects.js';
-import { plannerDay, plannerDate } from './day.js';
+import { plannerDay, plannerDate, noteTakenOff } from './day.js';
 
 const MODES = { '25/5': [25, 5], '50/10': [50, 10], flex: null };
 const CIRC = RING_CIRC;
@@ -530,6 +530,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         if (!left || workedMin < 1) return;
         const { error } = await sb.from('tasks').update({ remaining_min: Math.max(10, Math.round(left - workedMin)) }).eq('id', taskId);
         if (error) showError(error);
+        else noteTakenOff(taskId, workedMin);
     }
 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });
