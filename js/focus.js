@@ -7,7 +7,7 @@
 // is focusscreen.js; this file draws the main card into it and owns the session.
 import { createFocusScreen, ringSvg, RING_CIRC } from './focusscreen.js';
 import { dot, subjectOf } from './subjects.js';
-import { plannerDay } from './day.js';
+import { plannerDay, plannerDate } from './day.js';
 
 const MODES = { '25/5': [25, 5], '50/10': [50, 10], flex: null };
 const CIRC = RING_CIRC;
@@ -61,8 +61,13 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     const loadLocal = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { return null; } };
     const lastMode = () => { try { const m = localStorage.getItem(MODE_KEY); return m in MODES ? m : '25/5'; } catch (e) { return '25/5'; } };
     const subOf = (t) => (t.subj !== undefined ? t.subj : subjectOf(t.courses));
+    // "due today" / "overdue" relative to the planner day, not the calendar date
+    const dueText = (d) => {
+        const diff = Math.round((new Date(new Date(d).toDateString()) - plannerDate()) / 86400000);
+        return diff < 0 ? 'overdue' : diff === 0 ? 'due today' : diff === 1 ? 'due tomorrow' : `due ${new Date(d).toLocaleDateString([], { weekday: 'short' })}`;
+    };
     const metaOf = (t) => [t.importance === 'must' ? 'must' : '', t.estimate_min ? `${t.estimate_min} min` : '',
-        t.due_at ? `due ${new Date(t.due_at).toLocaleDateString([], { weekday: 'short' })}` : ''].filter(Boolean).join(' · ');
+        t.due_at ? dueText(t.due_at) : ''].filter(Boolean).join(' · ');
 
     // work seconds so far, including the current running stretch
     const workSecs = () => s.workSeconds + (s.running && s.phase === 'work' ? (Date.now() - s.workRunStart) / 1000 : 0);
@@ -421,8 +426,22 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     }
     // Finish for the day during the bonus round (or when it runs out): a short glow, then the Finish scene
     async function finishDay() {
-        if (s && s.running) pause();
+        if (s) await endNow();
         await dayEnd.finishNow(screen.dayStats());
+    }
+    // save the session as it stands (not done yet), without the finish form
+    async function endNow() {
+        if (s.running) pause();
+        clearTimeout(pauseTimer);
+        const startedMs = Date.parse(s.startedAt), endMs = Math.max(Date.now(), startedMs), worked = s.workSeconds || 0;
+        const { error } = await sb.from('focus_sessions').update({
+            ended_at: new Date(endMs).toISOString(),
+            paused_seconds: Math.max(0, Math.round((endMs - startedMs) / 1000 - worked)),
+            outcome: 'partial', notes: s.notes?.trim() || null,
+        }).eq('id', s.id);
+        if (error) return showError(error);
+        await takeOffRemaining(s.taskId, worked / 60);
+        s = null; save(); paint(); onChange();
     }
     // the Finish scene covers everything: close focus underneath it
     function rest() { screen.hideNow(); root.innerHTML = ''; paint(); }

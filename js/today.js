@@ -25,7 +25,7 @@ export function greeting(now = new Date()) {
 export function createToday({ sb, esc, toast, showError, calendar, fmtDue, editor, getCourses, onStart, onChange, onEditTask, dayModes }) {
     const planBox = () => document.getElementById('t-rows');
     let st = null;
-    let selected = null;        // block id
+    let askFinish = null, selected = null;        // block id
     let editingTask = null;     // task id open in the editor (from a block)
     let filter = null;          // subject key from the chips
     let migrated = true;        // false once we learn time_blocks can't store 'done' yet
@@ -120,7 +120,9 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
                     const sel = selected === b.id;
                     const meta = [st.mustIds.includes(b.task_id) && 'must', `${len(b)}m`, t.due_at && `due ${fmtDue(t.due_at)}`].filter(Boolean).join(' · ');
                     const left = isNow ? Math.max(0, Math.round((r.e - now) / 60000)) : 0;
-                    const acts = !sel ? '' : b.done
+                    const acts = askFinish === b.id
+                        ? `<span class="row-acts ask"><span class="askq">Finished?</span><button type="button" class="btn sm primary" data-fin="yes">Finished</button><button type="button" class="btn sm" data-fin="more">More left</button></span>`
+                        : !sel ? '' : b.done
                         ? `<span class="row-acts"><button type="button" class="btn sm" data-unstamp="${b.id}">Unstamp</button><button type="button" class="btn sm" data-edit="${b.id}">Edit</button></span>`
                         : `<span class="row-acts"><button type="button" class="btn sm" data-start="${b.id}">▶ Start</button><button type="button" class="btn sm" data-edit="${b.id}">Edit</button><button type="button" class="btn sm primary" data-done="${b.id}">Done</button></span>`;
                     return `<div class="tline${isNow ? ' now' : ''}">${time}
@@ -192,7 +194,10 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
         if (t) {
             const mine = st.blocks.filter((x) => x.task_id === b.task_id);
             const coveredToday = mine.reduce((n, x) => n + (Date.parse(x.ends_at) - Date.parse(x.starts_at)) / 60000, 0);
-            const finished = mine.every((x) => x.done) && coveredToday + 5 >= needMinutes(t, st.ratio);
+            const allStamped = mine.every((x) => x.done);
+            const finished = allStamped && coveredToday + 5 >= needMinutes(t, st.ratio);
+            // the last block is stamped but it looks like more is left: ask instead of guessing
+            if (on && allStamped && !finished && t.status !== 'done') askFinish = b.id;
             if (on && finished && t.status !== 'done') {
                 const { error } = await sb.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).eq('id', t.id);
                 if (error) return showError(error);
@@ -208,11 +213,38 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
         onChange?.();
     }
 
+    // "Finished? / More left" after stamping a task's last block of the day
+    async function answerFinish(done) {
+        const b = st.blocks.find((x) => x.id === askFinish);
+        askFinish = null;
+        const t = b?.tasks;
+        if (!t) return render();
+        if (done) {
+            const { error } = await sb.from('tasks').update({ status: 'done', completed_at: new Date().toISOString() }).eq('id', t.id);
+            if (error) return showError(error);
+            t.status = 'done';
+        } else {
+            // take today's stamped time off what's left, so the rest is suggested again
+            const worked = st.blocks.filter((x) => x.task_id === t.id && x.done).reduce((n, x) => n + (Date.parse(x.ends_at) - Date.parse(x.starts_at)) / 60000, 0);
+            const left = t.remaining_min ?? t.estimate_min;
+            if (left) {
+                const rest = Math.max(10, Math.round(left - worked));
+                const { error } = await sb.from('tasks').update({ remaining_min: rest }).eq('id', t.id);
+                if (error) return showError(error);
+                t.remaining_min = rest;
+            }
+            toast(`"${t.title}" stays open for another day`);
+        }
+        render();
+        onChange?.();
+    }
+
     // ---------- events ----------
     function wire() {
         const left = document.getElementById('t-plan');
-        left.addEventListener('click', (e) => {
+        left.addEventListener('click', async (e) => {
             const btn = e.target.closest('button');
+            if (btn?.dataset.fin) return answerFinish(btn.dataset.fin === 'yes');
             if (btn?.hasAttribute('data-plan')) return document.getElementById('todaybtn')?.click();
             if (btn?.dataset.done) return setBlockDone(btn.dataset.done, true);
             if (btn?.dataset.unstamp) return setBlockDone(btn.dataset.unstamp, false);
@@ -221,6 +253,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
             if (e.target.closest('.t-edit')) return;
             const row = e.target.closest('[data-block]');
             if (!row) return;
+            askFinish = null;
             selected = selected === row.dataset.block ? null : row.dataset.block;
             render();
             planBox().querySelector(`[data-block="${row.dataset.block}"]`)?.focus();

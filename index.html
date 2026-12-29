@@ -257,6 +257,10 @@
   }
   $('#qa').addEventListener('input', renderChips);
 
+  // the cheat sheet card closes on Esc or a click outside it
+  document.addEventListener('pointerdown', (e) => { const ch = $('#cheat'); if (ch.open && !ch.contains(e.target)) ch.open = false; });
+  document.addEventListener('keydown', (e) => { const ch = $('#cheat'); if (e.key === 'Escape' && ch.open) ch.open = false; });
+
   // quick-add reference, built from your courses and the parser's own lists so it never goes stale
   function renderCheat() {
     const c = (s) => `<code>${esc(s)}</code>`;

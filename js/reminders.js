@@ -21,7 +21,7 @@ export function createReminders({ calendar, esc, getCutoff, focus }) {
     async function loadEvents() {
         try {
             const ev = await calendar.fetchToday();
-            events = Array.isArray(ev) ? ev.filter((e) => !e.allDay) : [];
+            events = Array.isArray(ev) ? ev.filter((e) => !e.allDay && !e.free) : [];   // no reminders for events marked Free
         } catch { /* keep the last list */ }
     }
 
