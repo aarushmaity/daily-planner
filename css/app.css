@@ -557,6 +557,17 @@ html.ov-focus, html.ov-focus body, html.ov-dayend, html.ov-dayend body, html.ov-
 #fm-mcard.on { display: block; animation: fm-pop .25s cubic-bezier(.2,.9,.3,1.2); }
 #fm-mcard .h { font: 700 14px Quicksand, sans-serif; margin-bottom: 10px; }
 #fm-mcard .hint { margin-top: 10px; }
+#fm-dcard { position: absolute; right: 0; top: 48px; width: 300px; padding: 14px 16px; display: none; color: var(--ink); color-scheme: light; }
+#fm-dcard.on { display: block; animation: fm-pop .25s cubic-bezier(.2,.9,.3,1.2); }
+#fm-dcard .h { font: 700 14px Quicksand, sans-serif; margin-bottom: 10px; }
+#fm-dcard .dc-tog { display: flex; align-items: center; gap: 8px; font: 600 13px Quicksand, sans-serif; cursor: pointer; }
+#fm-dcard .dc-tog input { width: 16px; height: 16px; accent-color: var(--ink); }
+#fm-dcard .dc-fit { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+#fm-dcard .dc-fit[hidden] { display: none; }
+#fm-dcard .dc-fit img { border-radius: 12px; border: 1.5px solid var(--ink); image-rendering: pixelated; background: #FFF8EE; }
+#fm-dcard .dc-name { font: 700 13px Quicksand, sans-serif; margin-bottom: 6px; }
+#fm-dcard .hint { margin-top: 10px; }
+#fm-dbtn.dc-live::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5865F2; margin-right: 6px; vertical-align: 1px; }
 #fm-exitask { position: absolute; right: 40px; top: 76px; width: 310px; padding: 14px 16px; z-index: 6; display: none; }
 #fm-exitask.on { display: block; animation: fm-pop .2s ease-out; }
 @keyframes fm-pop { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }

@@ -67,9 +67,10 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         <div id="fm-check" class="card" role="dialog" aria-label="Ready to focus?"></div>
         <div id="fm-fx">
           <div class="fm-bar stg"><div class="dt"><span id="fm-date"></span><span class="fm-bonus">bonus round</span></div>
-            <div class="r"><button class="btn sm fm-finishday" id="fm-finishday" type="button">Finish for the day</button><button class="btn sm" id="fm-sound" type="button"></button><button class="btn sm" id="fm-mbtn" type="button">♪ Music</button><button class="btn sm" id="fm-exit" type="button">Exit focus</button>
+            <div class="r"><button class="btn sm fm-finishday" id="fm-finishday" type="button">Finish for the day</button><button class="btn sm" id="fm-sound" type="button"></button><button class="btn sm" id="fm-dbtn" type="button">Discord</button><button class="btn sm" id="fm-mbtn" type="button">♪ Music</button><button class="btn sm" id="fm-exit" type="button">Exit focus</button>
               <div class="card" id="fm-mcard"><div class="h">Music for focus</div>${Object.keys(PLAYLISTS).map((p) => `<button type="button" class="pchip" data-play="${p}">♪ ${p}</button>`).join(' ')}
-                <div class="hint">Opens the playlist in the Spotify app</div></div></div></div>
+                <div class="hint">Opens the playlist in the Spotify app</div></div>
+              <div class="card" id="fm-dcard"></div></div></div>
           <div class="card" id="fm-exitask"><div class="q">Pause the timer and leave focus?</div>
             <div class="row"><button class="btn sm primary" id="fm-exityes" type="button">Pause and leave</button><button class="btn sm" id="fm-exitno" type="button">Stay</button></div></div>
           <div class="card" id="fm-main"></div>
@@ -239,7 +240,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     }
 
     // ── music
-    $('#fm-mbtn').onclick = (e) => { e.stopPropagation(); $('#fm-mcard').classList.toggle('on'); };
+    $('#fm-mbtn').onclick = (e) => { e.stopPropagation(); $('#fm-dcard').classList.remove('on'); $('#fm-mcard').classList.toggle('on'); };
     root.addEventListener('click', (e) => {
         const p = e.target.closest('[data-play]');
         if (p) { openPlaylist(p.dataset.play); $('#fm-mcard').classList.remove('on'); return; }

@@ -73,6 +73,7 @@
   import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
   import * as chrono from 'https://esm.sh/chrono-node@2';
   import { parseQuickAdd, TYPES, TYPE_ALIASES } from './js/parse.js';
+  import { createDiscordStatus } from './js/discord.js';
   import { createFocus } from './js/focus.js';
   import { createStats } from './js/stats.js';
   import { createCalendar } from './js/calendar.js';
@@ -108,6 +109,9 @@
     getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00'),
     addTask: (raw, day, opts) => addTask(raw, day, opts),
     dayEnd: { isDone: () => dayEnd.isDone(), play: (o) => dayEnd.play(o), finishNow: (o) => dayEnd.finishNow(o) } });
+  // Discord status: off until turned on in this browser; the card lives in focus mode's top bar
+  const discord = createDiscordStatus();
+  discord.mountCard(document.getElementById('fm-dbtn'), document.getElementById('fm-dcard'));
   // the end of the day: day-complete animation, Finish for the day, Get ahead (doc N)
   const dayEnd = createDayEnd({ sb, esc, onGetAhead: () => focus.getAhead(), onRest: () => focus.rest() });
   if (/[?&]dayend\b/.test(location.search)) window.__dayEnd = dayEnd;   // for testing: ?dayend lets the console play it
