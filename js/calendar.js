@@ -1,3 +1,4 @@
+import { plannerBounds } from './day.js';
 // Google Calendar: connect once, then show today's events and how much free time is left.
 // Scopes: read events on your calendars (titles included), and manage only calendars this app creates
 // (used later to write planner time blocks to a separate "Planner" calendar; your own events stay read-only).
@@ -69,10 +70,9 @@ export function createCalendar({ sb, clientId, esc, showError, toast }) {
         catch (e) { showError(e); }
     }
 
-    // today's events from midnight to midnight, for the morning view (null when not connected)
+    // the planner day's events (its date's midnight to 4 AM the next morning), for Today and planning (null when not connected)
     async function fetchToday() {
-        const start = new Date(); start.setHours(0, 0, 0, 0);
-        const end = new Date(start); end.setDate(end.getDate() + 1);
+        const { start, end } = plannerBounds();
         const res = await call({ action: 'events', timeMin: start.toISOString(), timeMax: end.toISOString() });
         return res.connected ? res.events : null;
     }

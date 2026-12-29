@@ -10,7 +10,7 @@ import GLY from './glyphs.js';
 import { stamp as stampHtml } from './subjects.js';
 
 const KEY = (day) => `planner.sunrise.${day}`;
-const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');
+import { plannerDay as dayKey, plannerDate } from './day.js';
 const mins = (m) => { m = Math.round(m); return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`; };
 
 export function shouldPlay(day) {
@@ -22,7 +22,8 @@ export function shouldPlay(day) {
 
 // yesterday's numbers and last night's "first thing" for the recap cards
 export async function loadRecap(sb, subjectOf, dayModes) {
-    const y = new Date(); y.setDate(y.getDate() - 1); y.setHours(0, 0, 0, 0);
+    // the planner day before today: its date from 4 AM to 4 AM
+    const y = plannerDate(); y.setDate(y.getDate() - 1); y.setHours(4, 0, 0, 0);
     const end = new Date(y); end.setDate(end.getDate() + 1);
     const yd = dayKey(y);
     const [blocksR, sessR, doneR, reflR] = await Promise.all([

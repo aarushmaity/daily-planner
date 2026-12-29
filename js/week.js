@@ -6,6 +6,7 @@
 
 import { subjectOf, dot, stamp, colorsOf, SUBJECTS, SUBJECT_ORDER } from './subjects.js';
 import { modeLabel } from './daymodes.js';
+import { plannerDay } from './day.js';
 
 const ymd = (d) => d.toLocaleDateString('en-CA');
 const fromYmd = (s) => new Date(s + 'T12:00');
@@ -26,7 +27,7 @@ export function createWeek({ sb, esc, toast, showError, calendar, editor, getCou
     let editing = null, adding = null, modeOpen = null, pendingDrop = null;
     let loaded = false;
 
-    const todayYmd = () => ymd(new Date());
+    const todayYmd = () => plannerDay();
     const dueYmd = (t) => (t.due_at ? ymd(new Date(t.due_at)) : null);
     // where a task shows: its planned day if that's today or later, otherwise its due day
     const dayOf = (t) => (t.snoozed_until && t.snoozed_until >= todayYmd() ? t.snoozed_until : dueYmd(t));

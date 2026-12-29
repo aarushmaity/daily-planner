@@ -19,7 +19,8 @@ export const MSGS = ['Go relax. You earned it.', 'Nothing else is due tonight. R
     'Log off and go be a person for a while.'];
 
 // the planner's day runs until 4 AM (doc N): finishing at 1 AM still counts for the day before
-export const plannerDay = () => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return d.toLocaleDateString('en-CA'); };
+import { plannerDay } from './day.js';
+export { plannerDay };
 const DONE_KEY = 'planner.dayDone', WEB_KEY = 'planner.webDays', MSG_KEY = 'planner.relaxOrder';
 export const dayIsDone = () => { try { return localStorage.getItem(DONE_KEY) === plannerDay(); } catch { return false; } };
 

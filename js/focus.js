@@ -7,6 +7,7 @@
 // is focusscreen.js; this file draws the main card into it and owns the session.
 import { createFocusScreen, ringSvg, RING_CIRC } from './focusscreen.js';
 import { dot, subjectOf } from './subjects.js';
+import { plannerDay } from './day.js';
 
 const MODES = { '25/5': [25, 5], '50/10': [50, 10], flex: null };
 const CIRC = RING_CIRC;
@@ -367,7 +368,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
                 if (e2) return showError(e2);
                 // stamp the task's blocks on Today's plan too, so Today's progress and tomorrow's recap count it
                 // (if this fails, e.g. before migration 008, the task is still done; Today just shows it unstamped)
-                await sb.from('time_blocks').update({ state: 'done' }).eq('task_id', s.taskId).eq('day', new Date().toLocaleDateString('en-CA')).eq('state', 'accepted');
+                await sb.from('time_blocks').update({ state: 'done' }).eq('task_id', s.taskId).eq('day', plannerDay()).eq('state', 'accepted');
             }
             toast(`Logged ${Math.round(worked / 60)} min on "${s.title}"`);
             const was = s.taskId;

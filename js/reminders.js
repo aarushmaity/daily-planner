@@ -4,7 +4,7 @@
 // The timer is never paused automatically. Reminders only fire while a planner tab is open.
 
 const LEAD_MIN = 5;
-const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');
+import { plannerDay as dayKey } from './day.js';
 const hm = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const FIRED_KEY = () => `planner.reminders.${dayKey()}`;
 import { chime, soundOn, setSound } from './sound.js';

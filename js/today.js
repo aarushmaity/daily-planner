@@ -10,7 +10,7 @@
 import { needMinutes, personalRatio } from './scheduler.js';
 import { subjectOf, dot, stamp, tintVars, colorsOf, SUBJECTS, SUBJECT_ORDER } from './subjects.js';
 
-const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');
+import { plannerDay as dayKey, plannerDate } from './day.js';
 const hm = (d) => new Date(d).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '');
 const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}` : `${m}m`);
 const LOCAL_KEY = () => `planner.doneBlocks.${dayKey()}`;
@@ -148,7 +148,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
         const when = (t) => {
             if (t.snoozed_until && t.snoozed_until > today) return new Date(t.snoozed_until + 'T12:00').toLocaleDateString([], { weekday: 'short' });
             if (!t.due_at) return 'No date';
-            const d = new Date(t.due_at), diff = Math.round((new Date(d.toDateString()) - new Date(new Date().toDateString())) / 86400000);
+            const d = new Date(t.due_at), diff = Math.round((new Date(d.toDateString()) - plannerDate()) / 86400000);
             return diff < 0 ? 'Needs a date' : diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : diff < 7 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
         };
         const sortKey = (t) => (t.snoozed_until && t.snoozed_until > today ? Date.parse(t.snoozed_until + 'T12:00') : t.due_at ? Date.parse(t.due_at) : Infinity);

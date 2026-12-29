@@ -85,6 +85,7 @@
   import { createReminders } from './js/reminders.js';
   import { createDayEnd } from './js/dayend.js';
   import { createDayModes } from './js/daymodes.js';
+  import { plannerDay, plannerDate } from './js/day.js';
   import { shouldPlay, loadRecap, playSunrise } from './js/sunrise.js';
   import { subjectOf } from './js/subjects.js';
 
@@ -159,7 +160,7 @@
     $('#tabs').hidden = false;
     showTab('today');
     // the morning animation plays over the page while Today loads underneath it
-    const todayKey = new Date().toLocaleDateString('en-CA');
+    const todayKey = plannerDay();
     if (shouldPlay(todayKey)) {
       try { await dayModes.load(); const recap = await loadRecap(sb, subjectOf, dayModes); playSunrise(recap, todayKey); } catch (e) { console.warn('morning animation skipped', e); }
     }
@@ -228,7 +229,7 @@
   function fmtDue(d) {
     if (!d) return null;
     const date = new Date(d);
-    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const today = plannerDate();
     const day = new Date(date); day.setHours(0, 0, 0, 0);
     const diff = Math.round((day - today) / 86400000);
     const time = date.getHours() === 23 && date.getMinutes() === 59 ? '' :
@@ -297,7 +298,7 @@
       status: 'ready',
       raw_input: raw,
     };
-    if (planToday && !due) row.snoozed_until = new Date().toLocaleDateString('en-CA');
+    if (planToday && !due) row.snoozed_until = plannerDay();
     const { data, error } = await sb.from('tasks').insert(row).select('id').single();
     if (error) { showError(error); return false; }
     await loadTasks();

@@ -6,6 +6,7 @@
 // focus.js owns the timer and draws the main card's contents into #fm-main; this module owns everything else.
 import { SUBJECTS, colorsOf, dot, stamp, subjectOf } from './subjects.js';
 import { score } from './scheduler.js';
+import { plannerDay } from './day.js';
 import { soundOn, setSound } from './sound.js';
 
 const CHECKIN_KEY = 'planner.focus.checkin';
@@ -124,7 +125,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         }
         out.sort((a, b) => a.at - b.at);
         // must-dos, things due today and things planned for today that have no block yet
-        const today = new Date().toLocaleDateString('en-CA');
+        const today = plannerDay();
         for (const t of st.open || []) {
             if (seen.has(t.id)) continue;
             const dueToday = t.due_at && new Date(t.due_at).toLocaleDateString('en-CA') === today;

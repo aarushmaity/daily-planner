@@ -2,7 +2,7 @@
 // Kept to ~2 minutes on purpose (report A: brief reflection, not a long journal).
 // Saved one row per day; reopening the same day edits it. Doubles as the time-audit notes.
 
-const todayKey = (d = new Date()) => d.toLocaleDateString('en-CA');   // YYYY-MM-DD in local time
+import { plannerDay as todayKey } from './day.js';   // YYYY-MM-DD of the planner day (until 4 AM)
 
 const PROMPTS = [
     ['went_well', 'What got done or went well?'],

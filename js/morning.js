@@ -8,7 +8,7 @@
 import { planDay, personalRatio, needMinutes, score, DEFAULTS, waitsForPlannedDay } from './scheduler.js';
 import { subjectOf, iconSvg, colorsOf } from './subjects.js';
 
-const dayKey = (d = new Date()) => d.toLocaleDateString('en-CA');
+import { plannerDay as dayKey } from './day.js';
 const MIN = 60000;
 
 // settings row → scheduler options (time columns come back as "HH:MM:SS")
