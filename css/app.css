@@ -640,6 +640,7 @@ html.ov-focus, html.ov-focus body, html.ov-dayend, html.ov-dayend body, html.ov-
 #de-a { transition: opacity .5s ease; }
 #de-f { opacity: 0; }
 #de.finishing #de-f { opacity: 1; }
+#de.handover #de-a { transition: none; }
 #de.finishing #de-a { pointer-events: none; }
 #de-end { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(78vw, 900px); text-align: center; pointer-events: none; transition: opacity .45s ease; }
 #de-title { width: 100%; height: auto; display: block; color: #eaf2ff; overflow: visible; }

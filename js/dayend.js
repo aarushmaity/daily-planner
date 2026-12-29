@@ -272,7 +272,12 @@ function makeComplete(root, data, hooks) {
       const night=eIO(clamp((t-starts.orb.s)/(starts.orb.d+0.5)));
       // until the orb appears, the focus screen itself is the off-white page: the canvas is see-through
       if(night<=0)ctx.clearRect(0,0,W,H);
-      else{ctx.fillStyle='#10172e';ctx.fillRect(0,0,W,H);drawStars(t);drawShooting(t);}
+      else{ctx.fillStyle='#10172e';ctx.fillRect(0,0,W,H);
+        // as the view rises into the stars, the sky takes the Finish scene's gradient, so Finish continues it without a seam
+        const rp=eIO(P('rise',t));
+        if(rp>0){const hy=H*0.66+H*1.35,g=ctx.createLinearGradient(0,hy-H*1.9,0,hy);g.addColorStop(0,'#10172e');g.addColorStop(0.6,'rgb(29,37,73)');g.addColorStop(1,'#2B3463');
+          ctx.globalAlpha=rp;ctx.fillStyle=g;ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;}
+        drawStars(t);drawShooting(t);}
       if(night>0&&night<1){const D=Math.hypot(W,H)*0.62,soft=D*0.22,r=-soft+night*(D+soft*2),g=ctx.createRadialGradient(W/2,H/2,Math.max(0,r),W/2,H/2,Math.max(0.5,r+soft));g.addColorStop(0,'rgba(247,245,240,0)');g.addColorStop(1,'rgba(247,245,240,1)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);}
       hintEl.style.color=night<0.5?'#8a8378':'';
       const sp=eIO(P('slide',t));
@@ -339,12 +344,29 @@ function makeComplete(root, data, hooks) {
     size(); timeline(); build();
     let T = 0, last = performance.now(), raf = 0, running = false;
     function frame(ts) { const dt = Math.min(0.05, (ts - last) / 1000); last = ts; T += dt; render(T); if (running) raf = requestAnimationFrame(frame); }
+    // the stars where they are on screen now (same maths as drawStars), for the Finish scene to take over
+    function skyNow() {
+        const t = T, fl = flight(); let Cx = 0, Cy = 0, z = 1;
+        const pan = lerp(0, W * 0.5 - 0.75 * W, eIO(P('slide', t)));
+        if (t >= starts.settle.e && t < starts.impact.s) { const v = view(t); Cx = v.C[0]; Cy = v.C[1]; z = v.z; }
+        else if (t >= starts.impact.s) { Cx = fl.Ce[0]; Cy = fl.Ce[1]; z = fl.ze; }
+        const zs = lerp(1, 0.88, (1 - z) / (1 - fl.ze)), shift = H * 0.9 * eIO(P('rise', t)), out = [];
+        for (const s of stars) {
+            const d = s.d, bx = 0.5 * W + (s.x * 1.4 * W - 0.7 * W) * zs + pan * d * 3 - Cx * d * z, by0 = 0.4 * H + (s.y * 1.6 * H - 0.7 * H) * zs - Cy * d * z;
+            const fw = 1.4 * W, fh = 1.6 * H, x = ((bx + 0.2 * W) % fw + fw) % fw - 0.2 * W, y = ((by0 + shift + 0.3 * H) % fh + fh) % fh - 0.3 * H;
+            if (y < -30 || y > H + 30 || x < -30 || x > W + 30) continue;
+            out.push({ x, y, r: s.r, big: s.big, rot: s.rot, sp: s.sp, phase: t * s.sp + s.tw });
+        }
+        return out;
+    }
+    // the title group's gentle float, continued at any time
+    const floatAt = (t) => ({ fy: 5 * Math.sin(t * 0.75) + 2 * Math.sin(t * 1.9 + 1), fr: 0.35 * Math.sin(t * 0.5 + 0.6) });
     return {
         start(at = 0) { size(); flight(); T = at; impacted = at > starts.impact.s; running = true; last = performance.now(); raf = requestAnimationFrame(frame); },
         skip() { if (T < starts.write.s) { T = starts.write.s; impacted = true; } },
         stop() { running = false; cancelAnimationFrame(raf); },
         onResize() { size(); },
-        get T() { return T; }, starts, get TOTAL() { return TOTAL; },
+        get T() { return T; }, starts, get TOTAL() { return TOTAL; }, skyNow, floatAt,
     };
 }
 
@@ -494,7 +516,7 @@ function makeFinish(root, data, hooks) {
       for(const s of stars){
         const y=HY-(0.1+s.a*1.95)*H+off*s.k, x=s.x*W;if(y<-24||y>H+24)continue;
         const tw=0.55+0.45*Math.sin(t*s.sp+s.tw);
-        if(s.big){ctx.save();ctx.globalAlpha=0.75+0.25*tw;ctx.shadowColor='#dbe8ff';ctx.shadowBlur=18;ctx.fillStyle='#eef4ff';star5(x,y,s.r*(0.9+0.1*tw),s.rot);ctx.restore();}
+        if(s.big){ctx.save();ctx.globalAlpha=0.75+0.25*tw;ctx.shadowColor='#dbe8ff';ctx.shadowBlur=22;ctx.fillStyle='#eef4ff';star5(x,y,s.r*(0.9+0.1*tw),s.rot);ctx.restore();}
         else{ctx.globalAlpha=tw;ctx.fillStyle='#e8efff';ctx.beginPath();ctx.arc(x,y,s.r,0,6.283);ctx.fill();ctx.globalAlpha=1;}
       }
       drawShoot(t);
@@ -668,6 +690,7 @@ function makeFinish(root, data, hooks) {
       const idleBob=Math.sin(t*0.9)*5,idleSway=Math.sin(t*0.6)*0.35;
       tg.style.left=(SW/2-TGW/2)+'px';tg.style.top=(450-TGH/2-30)+'px';
       tg.style.transform=`translateY(${idleBob-lift}px) rotate(${idleSway}deg)`;
+      if(hooks.titleAt){tg.style.visibility='hidden';hooks.titleAt(t,off0-off);}
       // relax content lives in the sky, deep (parallax a little under the far hill's), so it rises in from the bottom edge
       // with the camera and always stays above the hills; each line has a slightly different depth, so they spread and then settle together
       card.style.left=(SW*0.56-CW/2)+'px';card.style.top=(285-CH/2)+'px';
@@ -679,6 +702,7 @@ function makeFinish(root, data, hooks) {
       items.forEach((it,i)=>{const k=0.69+i*0.012,bob=Math.sin(t*0.8+i*0.5)*4*bobOn,sway=Math.sin(t*0.55+i)*0.25*bobOn;
         it.style.transform=`translateY(${off*k/SC+bob}px) rotate(${sway}deg)`;});
       const btn=document.getElementById('de-bfinish');btn.classList.toggle('press',t>S.idle.e-0.35&&t<S.slide.s+1.2);
+      if(hooks.titleAt)document.getElementById('de-finish')?.classList.toggle('press',t>S.idle.e-0.35&&t<S.slide.s+1.2);
     }
 
     // ── clock: plays once, then idles (the scene keeps living) until Back to Today
@@ -694,8 +718,16 @@ function makeFinish(root, data, hooks) {
     tg.querySelectorAll('button').forEach(b=>{b.tabIndex=-1;b.style.pointerEvents='none';});
     if(!data.hasAhead)tg.querySelector('#de-bahead').style.visibility='hidden';
     function onResize(){size();measure();}
+    // coming from the day-complete sky: the stars on screen are exactly the ones that were there, and the title is
+    // the same element, so Finish continues that sky instead of cutting to a new one
+    function adoptSky(list,T0){
+      if(!list)return;
+      const HY=H*HYf,off0=H*1.35;
+      for(let i=stars.length-1;i>=0;i--){const st=stars[i],y=HY-(0.1+st.a*1.95)*H+off0*st.k;if(y>-30&&y<H+30)stars.splice(i,1);}
+      for(const p of list){const k=p.big?0.985:0.9+p.r*0.04;stars.push({x:p.x/W,a:((HY+off0*k-p.y)/H-0.1)/1.95,r:p.r,tw:p.phase-p.sp*T0,sp:p.sp,big:p.big,rot:p.rot,k});}
+    }
     return{
-      start(at=0){size();measure();T=at;whooshed=T>=S.slide.s;running=true;last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);},
+      start(at=0){size();measure();T=at;adoptSky(hooks.sky,at);whooshed=T>=S.slide.s;running=true;last=performance.now();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);},
       skip(){if(T<S.total){T=S.total;whooshed=true;}},
       stop(){running=false;cancelAnimationFrame(raf);},
       onResize,S,
@@ -780,12 +812,25 @@ export function createDayEnd({ sb, esc, onGetAhead, onRest }) {
     function toFinish() {
         if (mode !== 'complete') return;
         mode = 'finish';
-        F = makeFinish(root, finishData, { onBack: back });
+        // the Finish scene takes over the same sky: the stars on screen, the title element and its float carry on,
+        // so there's no cross-fade between two different skies
         const a = root.querySelector('#de-a'), end = root.querySelector('#de-end');
-        root.classList.add('finishing');
-        F.start(reduced() ? 1e3 : Math.max(0, F.S.idle.e - 0.35));
-        a.style.opacity = 0; end.style.opacity = 0;
-        setTimeout(() => { A?.stop(); onRest?.(); }, 600);
+        const tA0 = A.T, sky = A.skyNow(), at0 = reduced() ? 1e3 : null;
+        A.stop();
+        let T0 = null;
+        F = makeFinish(root, finishData, {
+            onBack: back, sky,
+            titleAt: (t, liftPx) => {
+                if (T0 === null) T0 = t;
+                const { fy, fr } = A ? A.floatAt(tA0 + (t - T0)) : { fy: 0, fr: 0 };
+                end.style.transform = `translate(-50%,calc(-50% + ${(fy - liftPx).toFixed(1)}px)) rotate(${fr.toFixed(3)}deg)`;
+            },
+        });
+        root.querySelector('#de-btns').style.pointerEvents = 'none';
+        root.classList.add('finishing', 'handover');
+        F.start(at0 ?? Math.max(0, F.S.idle.e - 0.35));
+        a.style.opacity = 0;
+        setTimeout(() => onRest?.(), 600);
     }
 
     // Get ahead: back to focus with upcoming tasks; the sky fades away over the focus screen
