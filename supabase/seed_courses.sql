@@ -1,6 +1,6 @@
 -- Run in the SQL Editor AFTER signing in to the app once.
 -- Replace the email below with the one you signed in with.
-with me as (select id from auth.users where email = 'aarushmaity@gmail.com')
+with me as (select id from auth.users where email = 'you@example.com')
 insert into public.courses (user_id, name, aliases, area)
 select me.id, c.name, c.aliases, c.area
 from me, (values
@@ -9,7 +9,7 @@ from me, (values
   ('AP Chem',              array['chem','apchem'],  'school'),
   ('Financial Management', array['fin','finmgmt'],  'school'),
   ('College apps',         array['apps','essay'],   'apps'),
-  ('Planner build',        array['planner'],        'projects')
+  ('Planner build',        array['planner'],        'projects'),
   ('SEWA',                 array['sewa'],           'service')
 ) as c(name, aliases, area)
 on conflict (user_id, name) do nothing;
