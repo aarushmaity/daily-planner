@@ -369,7 +369,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
                 // stamp the task's blocks on Today's plan too, so Today's progress and tomorrow's recap count it
                 // (if this fails, e.g. before migration 008, the task is still done; Today just shows it unstamped)
                 await sb.from('time_blocks').update({ state: 'done' }).eq('task_id', s.taskId).eq('day', plannerDay()).eq('state', 'accepted');
-            }
+            } else await takeOffRemaining(s.taskId, worked / 60);
             toast(`Logged ${Math.round(worked / 60)} min on "${s.title}"`);
             const was = s.taskId;
             s = null; save();
@@ -455,7 +455,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     /* ── restore after a refresh: the session waits on Today's bar until you go back to it ── */
     async function restore() {
         const { data, error } = await sb.from('focus_sessions')
-            .select('id, started_at, task_id, mode, units_planned, tasks(title, importance, estimate_min, due_at, courses(name, aliases))')
+            .select('id, started_at, task_id, mode, units_planned, tasks(title, importance, estimate_min, remaining_min, due_at, courses(name, aliases))')
             .is('ended_at', null).order('started_at', { ascending: false }).limit(1);
         if (error) return showError(error);
         const open = data[0];
@@ -469,12 +469,48 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         if (s.subj === undefined) s.subj = subjectOf(open.tasks?.courses);
         if (s.meta === undefined && open.tasks) s.meta = metaOf(open.tasks);
         if (s.starting) { s.starting = false; save(); }
+        // left open on an earlier planner day: save what was worked as "not done yet" and let the task come back
+        // tomorrow as a leftover, instead of keeping yesterday's timer on the focus bar
+        if (plannerDay(new Date(s.startedAt)) !== plannerDay()) return closeStale(open);
         // reloaded while the Finish form was open: the form is gone, so it's the timer again (a kept finishedAt made
         // the Today list ignore clicks and capped the next Finish at the old time)
         if (s.finishedAt) { delete s.finishedAt; save(); }
         renderRunning();
         if (s.running) run(); else if (!s.prompt) armPauseCheck();
         paint();
+    }
+
+    async function closeStale(open) {
+        const startedMs = Date.parse(s.startedAt);
+        // work up to the last moment the page saw it (a timer left running stopped counting then)
+        const lastMs = Math.max(startedMs, s.lastSeen || s.pausedAt || startedMs);
+        let worked = s.workSeconds || 0;
+        if (s.running && s.phase === 'work' && s.workRunStart) worked += Math.max(0, (lastMs - s.workRunStart) / 1000);
+        const endMs = Math.max(lastMs, startedMs + worked * 1000);
+        const { error } = await sb.from('focus_sessions').update({
+            ended_at: new Date(endMs).toISOString(),
+            paused_seconds: Math.max(0, Math.round((endMs - startedMs) / 1000 - worked)),
+            outcome: 'partial',
+            notes: [s.notes?.trim(), 'saved automatically the next day'].filter(Boolean).join(' · '),
+        }).eq('id', s.id);
+        if (error) return showError(error);
+        await takeOffRemaining(s.taskId, worked / 60, open.tasks);
+        const title = s.title, mins = Math.round(worked / 60);
+        s = null; save(); paint();
+        toast(`Yesterday's focus on "${title}" was saved · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m` : `${mins} min`} logged`);
+        onChange();
+    }
+
+    // a task left unfinished: take the minutes already worked off what's left, so tomorrow's plan suggests the rest
+    async function takeOffRemaining(taskId, workedMin, t) {
+        if (!t) {
+            const { data } = await sb.from('tasks').select('estimate_min, remaining_min').eq('id', taskId).maybeSingle();
+            t = data;
+        }
+        const left = t?.remaining_min ?? t?.estimate_min;
+        if (!left || workedMin < 1) return;
+        const { error } = await sb.from('tasks').update({ remaining_min: Math.max(10, Math.round(left - workedMin)) }).eq('id', taskId);
+        if (error) showError(error);
     }
 
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') tick(); });

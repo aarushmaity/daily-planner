@@ -392,7 +392,11 @@ li.t-edit { display: block; padding: 0; margin: 8px 0; border: 0; background: no
 #morning .cap .n { font: 700 21px Quicksand, sans-serif; }
 #morning .pbar { height: 14px; border: 1.5px solid var(--ink); border-radius: 999px; background: #F3ECDF; overflow: hidden; margin: 8px 0 6px; }
 #morning .pbar i { display: block; height: 100%; background: #E8A595; border-right: 1.5px solid var(--ink); transition: width .3s; }
-#morning .nfc { flex: 1; min-height: 0; overflow: auto; }
+#morning .nfc { flex: 1 1 auto; min-height: 150px; overflow: auto; }
+/* when the focus bar or the Done banner takes height from the page, the shortcut help folds away first, so
+   "Doesn't fit yet" keeps room for a few tasks */
+body:has(#focusbar:not([hidden])) #morning .tips, body:has(#donebanner:not([hidden])) #morning .tips { display: none; }
+#morning .side { overflow-y: auto; overflow-x: hidden; }
 #morning .nf { display: flex; flex-direction: column; gap: 8px; }
 .nfi { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--tint); cursor: grab; user-select: none; touch-action: none; }
 .nfi .ic { width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--dot); display: flex; align-items: center; justify-content: center; }
