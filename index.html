@@ -157,6 +157,7 @@
     };
   }
 
+  var sunriseP = null;   // the morning animation, while it plays (var: toast() may run before this line)
   async function renderSignedIn() {
     $('#auth').innerHTML = '';
     $('#app').hidden = false;
@@ -166,7 +167,7 @@
     // the morning animation plays over the page while Today loads underneath it
     const todayKey = plannerDay();
     if (shouldPlay(todayKey)) {
-      try { await dayModes.load(); const recap = await loadRecap(sb, subjectOf, dayModes); playSunrise(recap, todayKey); } catch (e) { console.warn('morning animation skipped', e); }
+      try { await dayModes.load(); const recap = await loadRecap(sb, subjectOf, dayModes); sunriseP = playSunrise(recap, todayKey); } catch (e) { console.warn('morning animation skipped', e); }
     }
     const { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
     settings = settingsRow;
@@ -343,6 +344,8 @@
   // ---------- toast ----------
   let toastTimer;
   function toast(msg, onUndo) {
+    // a toast raised while the morning animation covers the page waits for it to finish, so it isn't missed
+    if (sunriseP && document.getElementById('sunrise')) { sunriseP.then(() => toast(msg, onUndo)); return; }
     $('#toast').style.display = 'flex';
     $('#toastmsg').textContent = msg;
     $('#undo').style.display = onUndo ? '' : 'none';

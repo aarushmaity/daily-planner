@@ -6,7 +6,7 @@
 
 import { subjectOf, dot, stamp, colorsOf, SUBJECTS, SUBJECT_ORDER } from './subjects.js';
 import { modeLabel } from './daymodes.js';
-import { plannerDay } from './day.js';
+import { plannerDay, plannerDate } from './day.js';
 
 const ymd = (d) => d.toLocaleDateString('en-CA');
 const fromYmd = (s) => new Date(s + 'T12:00');
@@ -21,7 +21,7 @@ const LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 
 export function createWeek({ sb, esc, toast, showError, calendar, editor, getCourses, addTask, onChange, dayModes }) {
     const root = document.getElementById('week');
-    let monday = mondayOf(new Date());
+    let monday = mondayOf(plannerDate());
     let tasks = [], done = [], events = [], focusMins = {};
     let filter = new Set(SUBJECT_ORDER.concat(['none']));
     let editing = null, adding = null, modeOpen = null, pendingDrop = null;
@@ -297,7 +297,7 @@ export function createWeek({ sb, esc, toast, showError, calendar, editor, getCou
         }
         const nav = e.target.closest('[data-wk]');
         if (nav) {
-            monday = nav.dataset.wk === 'this' ? mondayOf(new Date()) : addDays(monday, nav.dataset.wk === 'next' ? 7 : -7);
+            monday = nav.dataset.wk === 'this' ? mondayOf(plannerDate()) : addDays(monday, nav.dataset.wk === 'next' ? 7 : -7);
             editing = adding = null; loaded = false;
             load().then(render).catch(showError);
             return;

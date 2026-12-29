@@ -2,7 +2,7 @@
 // Kept to ~2 minutes on purpose (report A: brief reflection, not a long journal).
 // Saved one row per day; reopening the same day edits it. Doubles as the time-audit notes.
 
-import { plannerDay as todayKey } from './day.js';   // YYYY-MM-DD of the planner day (until 4 AM)
+import { plannerDay as todayKey, plannerDate } from './day.js';   // YYYY-MM-DD of the planner day (until 4 AM)
 
 const PROMPTS = [
     ['went_well', 'What got done or went well?'],
@@ -15,7 +15,7 @@ export function createReflect({ sb, esc, toast, showError, onClose }) {
     let open = false;
 
     async function todaySummary() {
-        const start = new Date(); start.setHours(0, 0, 0, 0);
+        const start = plannerDate(); start.setHours(4, 0, 0, 0);   // the planner day starts at 4 AM
         const [{ data: sess, error: e1 }, { data: done, error: e2 }] = await Promise.all([
             sb.from('focus_sessions').select('actual_min').not('ended_at', 'is', null).gte('started_at', start.toISOString()),
             sb.from('tasks').select('id').eq('status', 'done').gte('completed_at', start.toISOString()),
@@ -36,7 +36,7 @@ export function createReflect({ sb, esc, toast, showError, onClose }) {
             const r = row ?? {};
             root.innerHTML = `
         <div class="stats-card">
-          <div class="stats-head"><strong>Reflect on ${new Date().toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</strong>
+          <div class="stats-head"><strong>Reflect on ${plannerDate().toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</strong>
             <button type="button" id="r-csv">Download reflections (CSV)</button></div>
           <p class="hint">Today: ${Math.floor(sum.mins / 60)}h ${sum.mins % 60}m focused in ${sum.sessions} session${sum.sessions === 1 ? '' : 's'} · ${sum.done} task${sum.done === 1 ? '' : 's'} done</p>
           <form id="rform" class="focus-form reflect-form">

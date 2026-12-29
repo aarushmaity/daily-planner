@@ -139,7 +139,8 @@ li > div { flex: 1; }
 #cheat { margin: 0 0 .5rem; position: relative; }
 /* the full cheat sheet opens as a card over Coming up instead of pushing it off the page */
 #cheat[open] #cheatbody { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; background: var(--card); border: 1.5px solid var(--ink);
-  border-radius: 16px; box-shadow: var(--shadow), 0 10px 24px rgba(58,53,48,.16); padding: 6px 16px 12px; animation: wm-pop .2s cubic-bezier(.2,.9,.3,1.2); }
+  border-radius: 16px; box-shadow: var(--shadow), 0 10px 24px rgba(58,53,48,.16); padding: 6px 16px 12px; animation: wm-pop .2s cubic-bezier(.2,.9,.3,1.2);
+  max-height: calc(var(--pageh, 100vh) - 270px); overflow-y: auto; overscroll-behavior: contain; }   /* --pageh: the window height in the zoomed page's px */
 .row-acts.ask { display: inline-flex; align-items: center; gap: 8px; }
 .row-acts.ask .askq { font: 700 14px Quicksand, sans-serif; }
 #cheat summary { cursor: pointer; }

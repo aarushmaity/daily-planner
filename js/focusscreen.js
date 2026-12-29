@@ -6,7 +6,7 @@
 // focus.js owns the timer and draws the main card's contents into #fm-main; this module owns everything else.
 import { SUBJECTS, colorsOf, dot, stamp, subjectOf } from './subjects.js';
 import { score } from './scheduler.js';
-import { plannerDay } from './day.js';
+import { plannerDay, plannerDate } from './day.js';
 import { soundOn, setSound } from './sound.js';
 
 const CHECKIN_KEY = 'planner.focus.checkin';
@@ -362,7 +362,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     async function openCheckin(t) {
         if (busy) return null;
         busy = true; task = t; setColours(t.subj); resetDom();
-        $('#fm-date').textContent = `${new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · focus`;
+        $('#fm-date').textContent = `${plannerDate().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · focus`;
         check.hidden = false; check.style.opacity = 0;
         const answers = runCheckin(t);
         refreshSide(t.id);
@@ -384,7 +384,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     async function openResume(t) {
         if (busy) return;
         busy = true; task = t; setColours(t.subj); resetDom();
-        $('#fm-date').textContent = `${new Date().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · focus`;
+        $('#fm-date').textContent = `${plannerDate().toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })} · focus`;
         fx.hidden = false;
         await refreshSide(t.id);
         await wipeIn();

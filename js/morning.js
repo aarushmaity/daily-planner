@@ -8,7 +8,7 @@
 import { planDay, personalRatio, needMinutes, score, DEFAULTS, waitsForPlannedDay } from './scheduler.js';
 import { subjectOf, iconSvg, colorsOf } from './subjects.js';
 
-import { plannerDay as dayKey } from './day.js';
+import { plannerDay as dayKey, plannerDate } from './day.js';
 const MIN = 60000;
 
 // settings row → scheduler options (time columns come back as "HH:MM:SS")
@@ -44,7 +44,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     // ---------- data ----------
     async function load() {
         const today = dayKey();
-        const y = new Date(); y.setDate(y.getDate() - 1);
+        const y = plannerDate(); y.setDate(y.getDate() - 1); y.setHours(12);
         const [tasksR, blocksR, yBlocksR, planR, reflR, sessR, events] = await Promise.all([
             sb.from('tasks').select('id, title, due_at, importance, estimate_min, remaining_min, estimate_source, type, status, snoozed_until, course_id, courses(name, aliases, area)')
                 .not('status', 'in', '(done,dropped)'),
@@ -127,7 +127,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     }
 
     async function applyPrep() {
-        const today = dayKey(), tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+        const today = dayKey(), tomorrow = plannerDate(); tomorrow.setDate(tomorrow.getDate() + 1); tomorrow.setHours(12);
         const ups = [];
         for (const [id, v] of Object.entries(choices)) {
             const t = st.byId[id];
@@ -159,7 +159,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     // ---------- 2. the timeline ----------
     function startTimeline() {
         cfg = st.settings;
-        const weekend = [0, 6].includes(new Date().getDay());
+        const weekend = [0, 6].includes(plannerDate().getDay());
         START = hhmmToMin(weekend ? cfg.weekendStart : cfg.weekdayStart);
         END = hhmmToMin(cfg.cutoff);
         st.saved.forEach((b) => { START = Math.min(START, Math.floor(minOfDay(b.starts_at) / 60) * 60); });
