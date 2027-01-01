@@ -2,7 +2,7 @@
 // Pure functions only, so they can be tested without the page or the database.
 
 export const DEFAULTS = {
-    weekdayStart: '15:00',   // first block on school days (classes come from your calendar too)
+    weekdayStart: '10:00',   // first block; school hours come from your Google Calendar, so weekdays start like weekends
     weekendStart: '10:00',
     cutoff: '23:00',         // last block ends by this
     maxBlock: 50,            // minutes of continuous work before a break

@@ -26,9 +26,29 @@ export function createDayModes({ sb, showError }) {
             modes = { days: {}, weekly: {} };
             for (const r of d.data || []) modes.days[r.day] = { kind: r.kind, minutes: r.minutes };
             for (const r of w.data || []) modes.weekly[r.weekday] = { kind: r.kind, minutes: r.minutes };
+            await moveLocal();
         }
         changed();
         return modes;
+    }
+
+    // days marked before migration 010 was run were kept on this device: copy them into the account once.
+    // Whatever the account already has for a day wins.
+    async function moveLocal() {
+        let old = null;
+        try { old = JSON.parse(localStorage.getItem(LOCAL) || 'null'); } catch { /* ignore */ }
+        if (!old) return;
+        const days = Object.entries(old.days || {}).filter(([day]) => !modes.days[day]).map(([day, m]) => ({ day, kind: m.kind, minutes: m.minutes ?? null }));
+        const weekly = Object.entries(old.weekly || {}).filter(([wd]) => !modes.weekly[wd]).map(([wd, m]) => ({ weekday: +wd, kind: m.kind, minutes: m.minutes ?? null }));
+        const res = await Promise.all([
+            days.length ? sb.from('day_modes').upsert(days, { onConflict: 'user_id,day' }) : { error: null },
+            weekly.length ? sb.from('weekly_modes').upsert(weekly, { onConflict: 'user_id,weekday' }) : { error: null },
+        ]);
+        const err = res.find((r) => r.error);
+        if (err) return showError(err.error);
+        days.forEach((r) => { modes.days[r.day] = { kind: r.kind, minutes: r.minutes }; });
+        weekly.forEach((r) => { modes.weekly[r.weekday] = { kind: r.kind, minutes: r.minutes }; });
+        try { localStorage.removeItem(LOCAL); } catch { /* ignore */ }
     }
 
     // set one day: kind 'normal' | 'rest' | 'busy'. A 'normal' row is only kept when it overrides a weekly rule.

@@ -40,6 +40,8 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     // timeline state
     let blocks = [], uid = 0, selected = null, editing = null, dirty = false;
     let cfg, START, END, LAST, SNAP = 5, MINB, MAXB, RANGE, busy = [];
+    let FROM, fromMin = null;      // where suggestions start; fromMin is a "Start from" time you picked
+    const HOURPX = 60;             // an hour on the timeline, the size it had with a 3 PM start; the timeline scrolls
 
     // ---------- data ----------
     async function load() {
@@ -160,8 +162,11 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     function startTimeline() {
         cfg = st.settings;
         const weekend = [0, 6].includes(plannerDate().getDay());
-        START = hhmmToMin(weekend ? cfg.weekendStart : cfg.weekdayStart);
+        const dayStart = hhmmToMin(weekend ? cfg.weekendStart : cfg.weekdayStart), nowM = minOfDay(new Date());
+        FROM = fromMin ?? Math.max(dayStart, nowM);
         END = hhmmToMin(cfg.cutoff);
+        // the timeline starts at the earlier of the day's start and now (so blocks can go before 10 on an early morning)
+        START = Math.floor(Math.min(dayStart, FROM, Math.max(nowM, 5 * 60)) / 60) * 60;
         st.saved.forEach((b) => { START = Math.min(START, Math.floor(minOfDay(b.starts_at) / 60) * 60); });
         LAST = END - cfg.bufferMin; MINB = cfg.minChunk; MAXB = cfg.maxBlock; RANGE = END - START;
         busy = (st.events || []).filter((e) => !e.allDay && !e.free).map((e) => ({ s: minOfDay(e.start), e: minOfDay(e.end) }));
@@ -175,7 +180,9 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
             done: b.state === 'done', orig: { s: minOfDay(b.starts_at), task: b.task_id },
         }));
         blocks.forEach((b) => { b.orig.len = b.len; });
-        const r = planDay({ tasks: st.tasks, events: st.events || [], accepted: st.saved, mustDoIds: picks, now: new Date(), settings: cfg, ratio: st.ratio.ratio, modes: dayModes?.all() });
+        const hhmm = `${String(Math.floor(FROM / 60)).padStart(2, '0')}:${String(FROM % 60).padStart(2, '0')}`;
+        const plan = fromMin == null ? cfg : { ...cfg, weekdayStart: hhmm, weekendStart: hhmm };
+        const r = planDay({ tasks: st.tasks, events: st.events || [], accepted: st.saved, mustDoIds: picks, now: new Date(), settings: plan, ratio: st.ratio.ratio, modes: dayModes?.all() });
         r.blocks.forEach((b) => blocks.push({ id: ++uid, task: b.task.id, s: minOfDay(b.start), len: Math.round((b.end - b.start) / MIN) }));
         st.pool = [...new Set([...picks, ...r.blocks.map((b) => b.task.id), ...r.unscheduled.map((u) => u.task.id), ...blocks.map((b) => b.task)])].filter((id) => st.byId[id]);
         st.removed = [];
@@ -209,11 +216,13 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         const legend = `<span class="legend"><span><b style="background:#FCE4DE"></b>block</span><span><b style="border-style:dashed;background:#F1E9DB"></b>calendar</span><span><b style="border-style:dashed;background:rgba(241,233,219,.35)"></b>marked free</span></span>`;
         const calNote = st.events === null ? '<div class="calnote">Google Calendar isn\'t connected, so blocks only avoid each other.</div>'
             : st.events === undefined ? '<div class="calnote">Couldn\'t load your calendar just now; blocks below ignore it.</div>' : '';
-        return `<div class="pchead"><span class="pct">Plan your afternoon</span>${legend}</div>
+        const nowM = minOfDay(new Date()), up = Math.ceil(nowM / 5) * 5, val = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+        return `<div class="pchead"><span class="pct">Plan your ${FROM < 720 ? 'day' : 'afternoon'}</span>${legend}
+            <span class="sfrom"><button type="button" class="btn sm" id="m-fromgo">Start from</button><input type="time" id="m-from" step="300" value="${val(fromMin ?? up)}" aria-label="Start suggestions from"></span></div>
           <div class="strip">${summary}<button type="button" id="m-change">Change</button></div>
           ${calNote}
           <div class="pcgrid">
-            <div class="tlbody"><div class="hours" id="m-hours"></div><div class="track" id="m-track"></div></div>
+            <div class="tlbody" id="m-tlb"><div class="tlin" style="height:${Math.round((RANGE / 60) * HOURPX)}px"><div class="hours" id="m-hours"></div><div class="track" id="m-track"></div></div></div>
             <div class="side">
               <div class="pcard cap"><h2>Planned <span class="muted" id="m-capfree"></span></h2><div class="n" id="m-capn"></div><div class="pbar"><i id="m-capbar"></i></div>
                 <div class="muted small">Free time leaves out calendar events and the last ${cfg.bufferMin} min before ${fmt(END)} PM.</div></div>
@@ -284,6 +293,15 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
               <div class="tm">${r < e ? `${r}m left of ${e}m` : `~${r}m`} · ${esc(dueText(t))}</div></span><span class="hd">⋮⋮</span></div>`;
         }).join('') : '<div class="pempty">Everything fits today.</div>';
         root.querySelector('#m-accept').textContent = dirty || blocks.some((b) => !b.dbId) || st.removed.length ? (st.saved.length ? 'Save changes · start my day' : 'Accept all · start my day') : '✓ On your Planner calendar';
+        fitSide();
+    }
+    // the side column never scrolls as a whole: "Doesn't fit yet" scrolls inside itself, and the tips go when space is tight
+    function fitSide() {
+        const side = root.querySelector('.side');
+        if (!side) return;
+        side.classList.remove('tight');
+        const nf = side.querySelector('.nfc');
+        if (nf && nf.clientHeight < 120) side.classList.add('tight');
     }
 
     // ---------- the block editor (inline) ----------
@@ -344,6 +362,20 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     let drag = null, add = null, pillT;
     const pill = document.createElement('div'); pill.className = 'timepill';
     const minsAt = (y) => { const r = track.getBoundingClientRect(); return START + ((y - r.top) / r.height) * RANGE; };
+    // dragging near the timeline's top or bottom edge scrolls it
+    let edgeY = null, edgeRaf = 0, dragFollow = null, lastAddEv = null;
+    function edgeScroll() {
+        edgeRaf = 0;
+        const tlb = root.querySelector('#m-tlb');
+        if (!tlb || edgeY === null || (!drag && !add)) return;
+        const r = tlb.getBoundingClientRect(), zone = 36;
+        const v = edgeY < r.top + zone ? -Math.ceil((r.top + zone - edgeY) / 4) : edgeY > r.bottom - zone ? Math.ceil((edgeY - (r.bottom - zone)) / 4) : 0;
+        if (!v) return;
+        tlb.scrollTop += v;
+        if (drag?.moved) dragFollow?.(edgeY); else if (add && lastAddEv) moveAdd(lastAddEv);
+        edgeRaf = requestAnimationFrame(edgeScroll);
+    }
+    const nearEdge = (y) => { edgeY = y; if (!edgeRaf) edgeRaf = requestAnimationFrame(edgeScroll); };
     const showPill = (text, m) => { pill.textContent = text; pill.style.top = pct(m); track.appendChild(pill); };
 
     function wireTimeline() {
@@ -358,8 +390,11 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         track.addEventListener('pointermove', (ev) => {
             if (!drag) return;
             if (!drag.moved && Math.abs(ev.clientY - drag.y0) < 4) return;
-            drag.moved = true; drag.el.classList.add('drag');
-            const dm = minsAt(ev.clientY) - drag.m0;
+            drag.moved = true; drag.el.classList.add('drag'); nearEdge(ev.clientY);
+            dragTo(ev.clientY);
+        });
+        function dragTo(y) {
+            const dm = minsAt(y) - drag.m0;
             if (drag.mode === 'move') { drag.nl = drag.l0; drag.ns = Math.max(START, Math.min(END - drag.nl, snap(drag.s0 + dm))); }
             else { drag.ns = drag.s0; drag.nl = Math.max(MINB, Math.min(MAXB, snap(drag.l0 + dm))); }
             const tmp = { ...drag.b, s: drag.ns, len: drag.nl };
@@ -367,7 +402,8 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
             drag.el.querySelector('.tm').textContent = `${fmt(tmp.s)}–${fmt(tmp.s + tmp.len)} · ${tmp.len}m`;
             drag.bad = clash(tmp.s, tmp.len, tmp.id); drag.el.classList.toggle('bad', drag.bad);
             showPill(drag.mode === 'move' ? fmt(tmp.s) : `${tmp.len} min`, drag.mode === 'move' ? tmp.s : tmp.s + tmp.len);
-        });
+        }
+        dragFollow = dragTo;
         const endDrag = () => {
             if (!drag) return;
             const { el, b } = drag; pill.remove(); el.classList.remove('drag');
@@ -429,14 +465,22 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
             clearSel(); item.classList.add('lift'); moveAdd(ev); ev.preventDefault();
         });
         root.querySelector('#m-change').onclick = () => { stage = 'prep'; render(); };
-        root.querySelector('#m-reset').onclick = () => { suggest(); renderBlocks(); };
+        root.querySelector('#m-reset').onclick = () => { fromMin = null; startTimeline(); render(); };
+        const replan = () => {
+            const v = root.querySelector('#m-from').value;
+            if (!v) return;
+            fromMin = hhmmToMin(v); startTimeline(); render();
+        };
+        root.querySelector('#m-fromgo').onclick = replan;
+        root.querySelector('#m-from').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { replan(); ev.preventDefault(); } });
         root.querySelector('#m-accept').onclick = acceptAll;
     }
     function moveAdd(ev) {
         if (!add) return;
         add.ghost.style.left = ev.clientX - 30 + 'px'; add.ghost.style.top = ev.clientY - 22 + 'px';
-        const r = track.getBoundingClientRect();
-        const inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > r.top && ev.clientY < r.bottom;
+        if (ev.type === 'pointermove') { lastAddEv = { clientX: ev.clientX, clientY: ev.clientY, type: 'follow' }; nearEdge(ev.clientY); }
+        const r = track.getBoundingClientRect(), vis = root.querySelector('#m-tlb')?.getBoundingClientRect() || r;
+        const inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > Math.max(r.top, vis.top) && ev.clientY < Math.min(r.bottom, vis.bottom);
         add.prev.style.display = inside ? '' : 'none'; add.ghost.style.opacity = inside ? '0' : '1';
         if (!inside) { add.ok = false; return; }
         const s = Math.max(START, Math.min(END - add.len, snap(minsAt(ev.clientY) - add.len / 2)));
@@ -452,6 +496,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         else if (prev.style.display !== 'none') toast('That spot overlaps something. Try a free gap.');
     };
     addEventListener('pointermove', moveAdd);
+    addEventListener('resize', () => { if (open && stage === 'timeline') fitSide(); });
     addEventListener('pointerup', endAdd); addEventListener('pointercancel', endAdd); addEventListener('blur', endAdd);
     document.addEventListener('pointerdown', (ev) => {
         if (!open || stage !== 'timeline' || ev.target.closest('.blk') || ev.target.closest('.nfi')) return;
@@ -530,6 +575,9 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         drawStatic();
         wireTimeline();
         renderBlocks();
+        // open the timeline at where suggestions start
+        const tlb = root.querySelector('#m-tlb');
+        if (tlb) tlb.scrollTop = Math.max(0, ((FROM - START) / 60) * HOURPX - 16);
     }
 
     function setBtn() {

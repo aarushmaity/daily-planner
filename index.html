@@ -169,7 +169,11 @@
     if (shouldPlay(todayKey)) {
       try { await dayModes.load(); const recap = await loadRecap(sb, subjectOf, dayModes); sunriseP = playSunrise(recap, todayKey); } catch (e) { console.warn('morning animation skipped', e); }
     }
-    const { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
+    let { data: settingsRow } = await sb.from('settings').select('*').maybeSingle();
+    if (!settingsRow) {   // nothing creates the row otherwise, and then the built-in defaults were all anyone got
+      const made = await sb.from('settings').insert({ work_start: '10:00' }).select('*').maybeSingle();
+      if (made.error) console.warn('settings row not created', made.error); else settingsRow = made.data;
+    }
     settings = settingsRow;
     const { data, error } = await sb.from('courses').select('id, name, aliases, area').eq('active', true).order('name');
     if (error) return showError(error);
