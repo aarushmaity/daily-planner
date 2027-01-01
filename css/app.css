@@ -401,9 +401,16 @@ li.t-edit { display: block; padding: 0; margin: 8px 0; border: 0; background: no
 #morning .cap .n { font: 700 21px Quicksand, sans-serif; }
 #morning .pbar { height: 14px; border: 1.5px solid var(--ink); border-radius: 999px; background: #F3ECDF; overflow: hidden; margin: 8px 0 6px; }
 #morning .pbar i { display: block; height: 100%; background: #E8A595; border-right: 1.5px solid var(--ink); transition: width .3s; }
-#morning .nfc { flex: 1 1 auto; min-height: 96px; display: flex; flex-direction: column; overflow: hidden; }
+#morning .nfc { flex: 1 1 auto; min-height: 64px; display: flex; flex-direction: column; overflow: hidden; }
 #morning .nfc .nf { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 2px 2px 4px; }
 #morning .side.tight .tips { display: none; }
+#morning .side.tighter .cap .small { display: none; }
+#morning .side.tighter .cap { padding: 8px 12px; }
+#morning .side.tighter .cap .n { font-size: 18px; }
+#morning .side.tighter .acc .btn.big { padding: 8px 18px; }
+#morning .sfrom .btn { white-space: nowrap; }
+#morning .pct { white-space: nowrap; }
+@media (max-width: 1500px) { #morning .legend { display: none; } }
 /* when the focus bar or the Done banner takes height from the page, the shortcut help folds away first, so
    "Doesn't fit yet" keeps room for a few tasks */
 body:has(#focusbar:not([hidden])) #morning .tips, body:has(#donebanner:not([hidden])) #morning .tips { display: none; }

@@ -26,6 +26,7 @@ const hhmmToMin = (s) => { const [h, m] = String(s).split(':').map(Number); retu
 const minOfDay = (d) => { const x = new Date(d); return x.getHours() * 60 + x.getMinutes(); };
 const atMin = (m) => { const d = new Date(); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; };
 const fmt = (m) => { const h = Math.floor(m / 60), mm = m % 60, h12 = ((h + 11) % 12) + 1; return `${h12}:${String(mm).padStart(2, '0')}`; };
+const ap = (m) => (m < 720 ? ' AM' : ' PM');
 const dur = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`);
 const TRASH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5"/></svg>';
 
@@ -40,7 +41,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     // timeline state
     let blocks = [], uid = 0, selected = null, editing = null, dirty = false;
     let cfg, START, END, LAST, SNAP = 5, MINB, MAXB, RANGE, busy = [];
-    let FROM, fromMin = null;      // where suggestions start; fromMin is a "Start from" time you picked
+    let FROM, fromMin = null, fromDay = null;      // where suggestions start; fromMin is a "Start from" time you picked
     const HOURPX = 60;             // an hour on the timeline, the size it had with a 3 PM start; the timeline scrolls
 
     // ---------- data ----------
@@ -110,7 +111,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         const cands = mustCandidates();
         picks = picks.filter((id) => cands.some((t) => t.id === id));
         return `<div class="prep">
-          <div class="pintro"><div class="pt">Before we begin</div><div class="ps">Two quick decisions, then we'll lay out your afternoon.</div>
+          <div class="pintro"><div class="pt">Before we begin</div><div class="ps">Two quick decisions, then we'll lay out your ${new Date().getHours() < 12 ? 'day' : 'afternoon'}.</div>
             ${st.firstThing ? `<div class="first">First thing, from last night: <span>${esc(st.firstThing)}</span></div>` : ''}</div>
           ${left.length ? `<div class="psec"><div class="ph">Didn't get to these <span>from before today · no rush, just decide</span></div>
             ${left.map((t) => `<div class="lrow">${dotI(t)}<div><div class="tt">${esc(t.title)}</div><div class="ss">${esc(dueText(t))}</div></div>
@@ -118,7 +119,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
           <div class="psec"><div class="ph">Pick up to 3 must-dos <span>${picks.length} of 3</span></div>
             <div class="mchips">${cands.length ? cands.map((t) => { const on = picks.includes(t.id); return `<button type="button" class="mc${on ? ' on' : ''}" data-pick="${t.id}" aria-pressed="${on}" style="--tint:${colorsOf(t.subj).tint}"${!on && picks.length >= 3 ? ' disabled' : ''}>${dotI(t, 24)}${esc(t.title)} <span class="du">${esc(dueText(t))}</span></button>`; }).join('') : '<p class="hint">Nothing open right now.</p>'}</div>
             <div class="pnote">Suggested ones are already picked. Must-dos go first on the timeline and show at the top of Today.</div></div>
-          <div><button class="btn primary big" id="m-toplan" type="button">Plan my afternoon →</button></div>
+          <div><button class="btn primary big" id="m-toplan" type="button">Plan my ${new Date().getHours() < 12 ? 'day' : 'afternoon'} →</button></div>
         </div>`;
     }
 
@@ -163,6 +164,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         cfg = st.settings;
         const weekend = [0, 6].includes(plannerDate().getDay());
         const dayStart = hhmmToMin(weekend ? cfg.weekendStart : cfg.weekdayStart), nowM = minOfDay(new Date());
+        if (fromDay !== dayKey()) fromMin = null;   // a picked start time is for the day it was picked
         FROM = fromMin ?? Math.max(dayStart, nowM);
         END = hhmmToMin(cfg.cutoff);
         // the timeline starts at the earlier of the day's start and now (so blocks can go before 10 on an early morning)
@@ -209,7 +211,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     function blockHTML(b) {
         const t = st.byId[b.task] || { title: '(task)', subj: null };
         return `<span class="ic">${iconSvg(t.subj, colorsOf(t.subj).ink)}</span><span class="tx"><div class="tt">${esc(t.title)}${partsOf(b)}${picks.includes(b.task) ? '<span class="must">must</span>' : ''}${b.done ? '<span class="must">done</span>' : ''}</div>
-          <div class="tm">${fmt(b.s)}–${fmt(b.s + b.len)} · ${b.len}m${t.due_at ? ' · ' + esc(dueText(t)) : ''}</div></span><span class="grip" data-grip></span>`;
+          <div class="tm">${fmt(b.s)}–${fmt(b.s + b.len)}${ap(b.s + b.len)} · ${b.len}m${t.due_at ? ' · ' + esc(dueText(t)) : ''}</div></span><span class="grip" data-grip></span>`;
     }
 
     function timelineHtml() {
@@ -278,7 +280,9 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
     }
 
     function renderSide() {
-        let free = (LAST - START) - busy.reduce((a, e) => a + Math.max(0, Math.min(e.e, LAST) - Math.max(e.s, START)), 0);
+        // free time counts from where planning starts (not the top of the timeline, which can be earlier)
+        const from = Math.max(FROM, minOfDay(new Date()));
+        let free = Math.max(0, LAST - from) - busy.reduce((a, e) => a + Math.max(0, Math.min(e.e, LAST) - Math.max(e.s, from)), 0);
         const planned = blocks.reduce((a, b) => a + b.len, 0);
         // a busy day (doc U): the hours you set are all there is
         const mode = dayModes?.get(dayKey());
@@ -300,8 +304,10 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         const side = root.querySelector('.side');
         if (!side) return;
         side.classList.remove('tight');
-        const nf = side.querySelector('.nfc');
-        if (nf && nf.clientHeight < 120) side.classList.add('tight');
+        const nf = side.querySelector('.nf');
+        if (nf && nf.clientHeight < 110) side.classList.add('tight');
+        side.classList.remove('tighter');
+        if (side.scrollHeight > side.clientHeight + 1) side.classList.add('tighter');   // still too tall: smaller Planned card and buttons
     }
 
     // ---------- the block editor (inline) ----------
@@ -399,7 +405,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
             else { drag.ns = drag.s0; drag.nl = Math.max(MINB, Math.min(MAXB, snap(drag.l0 + dm))); }
             const tmp = { ...drag.b, s: drag.ns, len: drag.nl };
             placeEl(drag.el, tmp);
-            drag.el.querySelector('.tm').textContent = `${fmt(tmp.s)}–${fmt(tmp.s + tmp.len)} · ${tmp.len}m`;
+            drag.el.querySelector('.tm').textContent = `${fmt(tmp.s)}–${fmt(tmp.s + tmp.len)}${ap(tmp.s + tmp.len)} · ${tmp.len}m`;
             drag.bad = clash(tmp.s, tmp.len, tmp.id); drag.el.classList.toggle('bad', drag.bad);
             showPill(drag.mode === 'move' ? fmt(tmp.s) : `${tmp.len} min`, drag.mode === 'move' ? tmp.s : tmp.s + tmp.len);
         }
@@ -469,7 +475,9 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         const replan = () => {
             const v = root.querySelector('#m-from').value;
             if (!v) return;
-            fromMin = hhmmToMin(v); startTimeline(); render();
+            fromMin = hhmmToMin(v); fromDay = dayKey();
+            if (fromMin >= hhmmToMin(cfg.cutoff) - cfg.bufferMin) toast(`That's past ${fmt(hhmmToMin(cfg.cutoff))} PM, so there's no time left to plan.`);
+            startTimeline(); render();
         };
         root.querySelector('#m-fromgo').onclick = replan;
         root.querySelector('#m-from').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { replan(); ev.preventDefault(); } });
@@ -480,10 +488,11 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         add.ghost.style.left = ev.clientX - 30 + 'px'; add.ghost.style.top = ev.clientY - 22 + 'px';
         if (ev.type === 'pointermove') { lastAddEv = { clientX: ev.clientX, clientY: ev.clientY, type: 'follow' }; nearEdge(ev.clientY); }
         const r = track.getBoundingClientRect(), vis = root.querySelector('#m-tlb')?.getBoundingClientRect() || r;
-        const inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > Math.max(r.top, vis.top) && ev.clientY < Math.min(r.bottom, vis.bottom);
+        const inside = ev.clientX > r.left && ev.clientX < r.right && ev.clientY > vis.top && ev.clientY < vis.bottom;
+        const y = Math.max(r.top, Math.min(r.bottom, ev.clientY));   // the timeline's padding (scrolled to an end) still drops at the end
         add.prev.style.display = inside ? '' : 'none'; add.ghost.style.opacity = inside ? '0' : '1';
         if (!inside) { add.ok = false; return; }
-        const s = Math.max(START, Math.min(END - add.len, snap(minsAt(ev.clientY) - add.len / 2)));
+        const s = Math.max(START, Math.min(END - add.len, snap(minsAt(y) - add.len / 2)));
         const b = { id: -1, task: add.t.id, s, len: add.len };
         add.s = s; add.ok = !clash(s, add.len);
         add.prev.innerHTML = blockHTML(b); placeEl(add.prev, b); add.prev.classList.toggle('bad', !add.ok);

@@ -105,7 +105,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
             box.querySelector('[data-unrest]').onclick = async () => { await dayModes.setDay(dayKey(), 'normal'); toast('Today is a normal day again'); render(); };
         } else if (!rows.length) {
             box.innerHTML = `<div class="empty"><p class="empty-h">Nothing planned yet</p>
-                <p class="hint">Lay out your afternoon and the blocks land here.</p>
+                <p class="hint">Plan your day and the blocks land here.</p>
                 <button type="button" class="btn primary" data-plan>Plan my day</button></div>`;
         } else {
             box.innerHTML = (allDay.length ? `<div class="allday">${allDay.map((e) => `<span>${esc(e.title)}</span>`).join('')}</div>` : '') +
