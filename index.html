@@ -62,7 +62,7 @@
     </div>
     <div class="pane wide" id="pane-week" role="tabpanel" aria-label="Week" hidden><div id="week"></div></div>
     <div class="pane" id="pane-log" role="tabpanel" aria-label="Log time" hidden><div class="sheet"><section id="logtime"></section></div></div>
-    <div class="pane" id="pane-reflect" role="tabpanel" aria-label="Reflect" hidden><div class="sheet"><section id="reflect"></section></div></div>
+    <div class="pane wide" id="pane-reflect" role="tabpanel" aria-label="Reflect" hidden><section id="reflect"></section></div>
     <div class="pane wide" id="pane-stats" role="tabpanel" aria-label="Stats" hidden><section id="stats"></section></div>
   </main>
 </div>
@@ -107,8 +107,9 @@
   function renderWeekRow() { const el = $('#t-week'); el.innerHTML = goals.weekRowHtml(); goals.wireWeekRow(el); }
   goals.onChange(() => { renderWeekRow(); renderChips(); });
   const stats = createStats({ sb, esc, showError, toast, goals });
-  const reflect = createReflect({ sb, esc, toast, showError, onClose: () => showTab('today') });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
+  const reflect = createReflect({ sb, esc, toast, showError, goals, calendar, onClose: () => showTab('today'),
+    onChange: () => { loadTasks(); stats.refresh(); goals.load(); } });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
     getPauseCheckMin: () => settings?.pause_check_min ?? 15,
     loadToday: async () => { await today.refresh(); return today.getState(); },
