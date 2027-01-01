@@ -206,3 +206,88 @@
 #stampbook .stamp::before { content: none; }
 #stampbook .stamp { position: static; flex: initial; background: none; }
 #stampbook h3, #stampbook h4 { color: var(--ink); text-transform: none; letter-spacing: 0; }
+
+/* ---------- the bookshelf (ported from the approved "Stamp book shelf" mockup), shown first ---------- */
+#stampbook .sb-shelf { --ink: #5A3E28; --wood: #D9A86C; --wood-dark: #C4904F; --back: #B07B4A; --back-shade: #9A683C; position: fixed; inset: 0; color: #4A3A2C; transition: opacity .35s; }
+#stampbook .sb-shelf.gone { opacity: 0; pointer-events: none; }
+
+  /* drawn in the app's own "In between" style: flat fills, thin ink outlines, small solid offset shadows */
+  #stampbook .sb-shelf .sh-stage { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+  #stampbook .sb-shelf h1 { margin: 0; font: 700 34px "Dancing Script", cursive; color: #4A3A2C; }
+  #stampbook .sb-shelf .sh-hint { font: 600 13px Quicksand, sans-serif; color: #7A6F63; min-height: 18px; }
+
+  /* the bookcase */
+  #stampbook .sb-shelf .case { position: relative; width: 500px; padding: 16px; background: var(--wood);
+          border: 2px solid var(--ink); border-radius: 10px; box-shadow: 0 4px 0 var(--ink); }
+  #stampbook .sb-shelf .cap { position: absolute; left: -12px; right: -12px; top: -16px; height: 18px; background: linear-gradient(180deg, #E8BE86 0 45%, var(--wood) 45%);
+         border: 2px solid var(--ink); border-radius: 7px; box-shadow: 0 3px 0 var(--ink); z-index: 2; }
+  #stampbook .sb-shelf .grain { position: absolute; inset: 0; pointer-events: none; }
+  #stampbook .sb-shelf .srow2 { position: relative; height: 236px; background: var(--back); border: 2px solid var(--ink); border-radius: 6px; overflow: hidden; }
+  #stampbook .sb-shelf .inside { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #stampbook .sb-shelf .srow2 + .srow2 { margin-top: 16px; }
+
+  #stampbook .sb-shelf .feet { position: absolute; left: 14px; right: 14px; bottom: -16px; display: flex; justify-content: space-between; }
+  #stampbook .sb-shelf .feet span { width: 30px; height: 12px; background: var(--wood-dark); border: 2px solid var(--ink); border-top: 0; border-radius: 0 0 6px 6px; }
+  #stampbook .sb-shelf .sbks { position: absolute; left: 34px; bottom: 6px; display: flex; align-items: flex-end; gap: 4px; z-index: 1; perspective: 1600px; perspective-origin: 196px 86px; transform-style: preserve-3d; }
+  #stampbook .sb-shelf .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 13px Quicksand, sans-serif; color: rgba(255, 238, 210, .7); }
+
+  /* a book standing spine-out: flat flannel, ink outline, flat shadow on the back panel */
+  #stampbook .sb-shelf .sbk { position: relative; height: 196px; border-radius: 5px 5px 3px 3px; cursor: pointer; outline: none;
+          transform-origin: 50% 100%; transition: transform .2s cubic-bezier(.2,.8,.3,1), box-shadow .2s;
+          background:
+            linear-gradient(90deg, rgba(10,20,10,.24), rgba(10,20,10,.04) 20%, rgba(255,255,255,.10) 42%, rgba(255,255,255,.02) 62%, rgba(10,20,10,.06) 82%, rgba(10,20,10,.22)),
+            repeating-linear-gradient(90deg, transparent 0 22px, rgba(255, 252, 240, .30) 22px 28px, transparent 28px 31px, rgba(255,252,240,.45) 31px 32.5px, transparent 32.5px 54px),
+            repeating-linear-gradient(0deg, transparent 0 22px, rgba(255, 252, 240, .30) 22px 28px, transparent 28px 31px, rgba(255,252,240,.45) 31px 32.5px, transparent 32.5px 54px),
+            repeating-linear-gradient(0deg, transparent 0 6px, rgba(30, 40, 30, .16) 6px 16px, transparent 16px 54px),
+            linear-gradient(180deg, var(--c1), var(--c2) 50%, var(--c3));
+          box-shadow: 0 2px 0 rgba(0,0,0,.12), 5px -2px 9px rgba(30, 16, 5, .35); }
+  #stampbook .sb-shelf .sbk { transform-style: preserve-3d; transform-origin: 50% 100% calc(var(--D) / -2); }
+  #stampbook .sb-shelf .face3 { position: absolute; top: 0; pointer-events: none; }
+  /* front cover: on the right of the spine, swinging back into the shelf */
+  #stampbook .sb-shelf .face3.scover { left: 100%; width: var(--D); height: 100%; transform-origin: 0 50%; transform: rotateY(90deg); border-radius: 0 6px 6px 0;
+                 background:
+                   repeating-linear-gradient(90deg, transparent 0 22px, rgba(255, 252, 240, .30) 22px 28px, transparent 28px 31px, rgba(255,252,240,.45) 31px 32.5px, transparent 32.5px 54px),
+                   repeating-linear-gradient(0deg, transparent 0 22px, rgba(255, 252, 240, .30) 22px 28px, transparent 28px 31px, rgba(255,252,240,.45) 31px 32.5px, transparent 32.5px 54px),
+                   repeating-linear-gradient(0deg, transparent 0 6px, rgba(30, 40, 30, .16) 6px 16px, transparent 16px 54px),
+                   linear-gradient(135deg, var(--c1), var(--c2) 50%, var(--c3));
+                 display: flex; align-items: center; justify-content: center; }
+  #stampbook .sb-shelf .face3.scover::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 16px; background: linear-gradient(90deg, rgba(20,30,20,.5), rgba(20,30,20,.2) 40%, transparent); }
+  #stampbook .sb-shelf .clabel { width: 108px; padding: 12px 6px 10px; background: #FBF5E6; border-radius: 4px; transform: rotate(-1.2deg); text-align: center;
+            box-shadow: 0 1px 2px rgba(0,0,0,.25), inset 0 0 0 1px #E8DCC4, inset 0 0 0 4px #FBF5E6, inset 0 0 0 5px #D9CBB0;
+            display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #stampbook .sb-shelf .clabel .t { font: 700 18px/1 "Dancing Script", cursive; color: #3A3530; white-space: nowrap; }
+  #stampbook .sb-shelf .clabel .ring { width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--k); box-shadow: inset 0 0 0 2px #FBF5E6, inset 0 0 0 3px var(--k); display: flex; align-items: center; justify-content: center; }
+  #stampbook .sb-shelf .clabel svg { width: 13px; height: 13px; display: block; }
+  #stampbook .sb-shelf .clabel .n { font: 700 7px Quicksand, sans-serif; letter-spacing: .14em; color: #7A6F63; }
+  /* tops of the pages, seen when the book tips toward you */
+  #stampbook .sb-shelf .face3.top { left: 2px; width: calc(100% - 4px); height: var(--D); transform-origin: 50% 0; transform: rotateX(-90deg);
+               background: repeating-linear-gradient(90deg, #F6EFDF 0 1.5px, #E6DBC4 1.5px 2.5px); }
+  #stampbook .sb-shelf .sbk.out .tip { display: none; }
+  #stampbook .sb-shelf .sbk::before, #stampbook .sb-shelf .sbk::after { content: ""; position: absolute; left: 0; right: 0; height: 7px; background: rgba(20, 30, 20, .22); }
+  #stampbook .sb-shelf .sbk::before { top: 10px; } #stampbook .sb-shelf .sbk::after { bottom: 10px; }
+  #stampbook .sb-shelf .sbk:hover, #stampbook .sb-shelf .sbk:focus-visible { transform: translateY(-10px); }
+  #stampbook .sb-shelf .sbk:hover { box-shadow: 5px 6px 12px rgba(30, 16, 5, .40); }
+  #stampbook .sb-shelf .sbk:focus-visible { box-shadow: 0 0 0 3px #F2A27F, 5px 6px 12px rgba(30, 16, 5, .40); }
+  #stampbook .sb-shelf .sbk.out { z-index: 5; }
+  #stampbook .sb-shelf .spinelabel { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); width: calc(100% - 10px); max-width: 36px; padding: 6px 0 8px;
+                background: #FBF5E6; border-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,.25), inset 0 0 0 1px #E2D5BC;
+                display: flex; flex-direction: column; align-items: center; gap: 7px; }
+  #stampbook .sb-shelf .spinelabel .ring { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--k); box-shadow: inset 0 0 0 2px #FBF5E6, inset 0 0 0 3px var(--k); display: flex; align-items: center; justify-content: center; }
+  #stampbook .sb-shelf .spinelabel svg { width: 10px; height: 10px; display: block; }
+  #stampbook .sb-shelf .spinelabel .vt { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 13px "Dancing Script", cursive; color: #4A3A2C; white-space: nowrap; }
+  #stampbook .sb-shelf .year { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font: 700 11px Quicksand, sans-serif; letter-spacing: .06em; color: #FBF5E6; text-shadow: 0 1px 1px rgba(0,0,0,.35); }
+  #stampbook .sb-shelf .wear { position: absolute; inset: 0; border-radius: inherit; pointer-events: none;   /* rubbed edges on a finished book */
+          background: radial-gradient(ellipse at 50% 0%, rgba(240,232,210,.45), transparent 22%), radial-gradient(ellipse at 50% 100%, rgba(240,232,210,.4), transparent 20%),
+                      linear-gradient(90deg, rgba(240,232,210,.25), transparent 14%, transparent 86%, rgba(240,232,210,.25)); }
+  #stampbook .sb-shelf .ribbon { position: absolute; top: -20px; left: 50%; margin-left: 4px; width: 9px; height: 34px; background: linear-gradient(90deg, #B65A47, #D27560 50%, #B65A47);
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%); transform: rotate(4deg); transform-origin: 50% 100%; }
+  /* the bookend is drawn as one flat illustration (front + side sharing their edges), angled to match the shelf's perspective */
+  #stampbook .sb-shelf .sbkend { width: 30px; height: 108px; margin-left: 8px; display: block; }
+  #stampbook .sb-shelf .tip { position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+         font: 600 12.5px Outfit, sans-serif; color: #4A3A2C; background: #FBF3E2; border: 1.5px solid #9A7350; border-radius: 10px; padding: 6px 10px; box-shadow: 0 2px 0 #9A7350;
+         opacity: 0; transition: opacity .15s; z-index: 6; }
+  #stampbook .sb-shelf .sbk:hover .tip, #stampbook .sb-shelf .sbk:focus-visible .tip { opacity: 1; }
+  #stampbook .sb-shelf .sh-reset { font: 700 13px Quicksand, sans-serif; padding: 8px 14px; border: 1.5px solid #9A7350; border-radius: 999px; background: #FBF3E2; box-shadow: 0 2px 0 #9A7350; cursor: pointer; color: #4A3A2C; }
+  #stampbook .sb-shelf .srow2.top { overflow: visible; }   /* lets the hover label and ribbon rise above the shelf */
+  #stampbook .sb-shelf .srow2 .clip { position: absolute; inset: 0; overflow: hidden; border-radius: 4px; }
+

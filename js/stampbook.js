@@ -24,6 +24,57 @@ const addDays = (key, n) => { const x = new Date(`${key}T12:00`); x.setDate(x.ge
 const mondayOf = (key) => { const x = new Date(`${key}T12:00`); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return ymd(x); };
 export const bookFor = (day = plannerDay()) => [...BOOKS].reverse().find((b) => mondayOf(day) >= b.start) || BOOKS[0];
 
+// ---------- the bookshelf (approved "Stamp book shelf" mockup) ----------
+// the inside of each shelf space, drawn as flat planes with ink edges (looking slightly down into it)
+export const IW = 460, IH = 232, d = 22, t = 22, f = 22;   // equal on all sides: every corner line at the same angle
+const P = pts => pts.map(p => p.join(',')).join(' ');
+const INSIDE = `<svg class="inside" viewBox="0 0 ${IW} ${IH}" preserveAspectRatio="none" aria-hidden="true">
+  <defs><linearGradient id="dim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C220C" stop-opacity=".30"/><stop offset=".35" stop-color="#3C220C" stop-opacity="0"/></linearGradient></defs>
+  <g stroke="#5A3E28" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke">
+    <rect x="${d}" y="${t}" width="${IW - 2 * d}" height="${IH - t - f}" fill="#A47143"/>
+    <polygon points="${P([[0, 0], [d, t], [d, IH - f], [0, IH]])}" fill="#BE8752"/>
+    <polygon points="${P([[IW, 0], [IW - d, t], [IW - d, IH - f], [IW, IH]])}" fill="#93633A"/>
+    <polygon points="${P([[0, 0], [IW, 0], [IW - d, t], [d, t]])}" fill="#7E5230"/>
+    <polygon points="${P([[0, IH], [d, IH - f], [IW - d, IH - f], [IW, IH]])}" fill="#D6A56C"/>
+  </g>
+  <rect x="${d}" y="${t}" width="${IW - 2 * d}" height="${IH - t - f}" fill="url(#dim)"/>
+  <g stroke="#5A3E28" stroke-opacity=".28" stroke-width="1.5" vector-effect="non-scaling-stroke">
+    ${[128, 236, 344].map(x => `<line x1="${x}" y1="${t}" x2="${x}" y2="${IH - f}"/>`).join('')}
+  </g>
+  <g stroke="#B9864F" stroke-width="1.3" stroke-linecap="round" fill="none" vector-effect="non-scaling-stroke">
+    <path d="M60 ${IH - 12} q60 -2 130 1 t120 -1"/><path d="M330 ${IH - 8} q40 2 90 -1"/>
+  </g>
+</svg>`;
+
+const BOOKEND = `<svg class="sbkend" viewBox="0 0 30 108" aria-hidden="true">
+  <polygon points="2,106 2,4 22,4 22,106" fill="#C99556"/><polygon points="22,4 28,4 28,97.8 22,106" fill="#AE7A46"/>
+  <path d="M7.5 16 L7.5 96" stroke="#5A3E28" stroke-opacity=".32" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M2 106 L2 4 L28 4 L28 97.8 L22 106 Z M22 4 L22 106" fill="none" stroke="#5A3E28" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+const icon = (svg, c) => svg.replace(/stroke="#[0-9A-Fa-f]{6}"/, `stroke="${c}"`).replace('stroke-width="1.6"', 'stroke-width="2"');
+function shelfHtml(current) {
+    const today = plannerDay();
+    return `<div class="sb-shelf"><div class="sh-stage"><h1>Your stamp books</h1>
+      <div class="case"><div class="cap"></div>
+        <svg class="grain" viewBox="0 0 500 520" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#B9864F" stroke-width="1.6" stroke-linecap="round">
+          <path d="M5 60 q2 40 0 80 t1 90"/><path d="M8 300 q-2 50 1 110"/><path d="M492 90 q2 60 -1 120"/><path d="M495 320 q-2 40 0 90 t-1 60"/>
+          <path d="M60 262 q60 -3 120 1 t110 -1"/><path d="M300 264 q50 2 120 -1"/></g></svg>
+        <div class="srow2 top"><div class="clip">${INSIDE}</div><div class="sbks">${BOOKS.map((b) => {
+            const now = b.year === current.year, done = b.year < current.year;
+            const weeks = Math.max(1, Math.round((Date.parse(`${(now ? mondayOf(today) : b.year + '-12-28')}T12:00`) - Date.parse(`${b.start}T12:00`)) / 604800000) + 1);
+            const width = Math.max(26, Math.min(58, 22 + weeks * 0.7));
+            const info = b.year === 2026 ? `2026 · Nov 30 – Jan 3 · how the planner got built${now ? ' · open now' : ''}`
+                : b.year === 2027 ? `2027 · ${now ? 'this year' : 'starts Mon, Jan 4'} · senior year → first year of college` : `${b.year}${now ? ' · this year' : ''}`;
+            return `<div class="sbk" tabindex="0" role="button" aria-label="Open the ${b.year} stamp book" data-year="${b.year}" style="width:${width}px;--D:150px;--c1:${b.cloth[0]};--c2:${b.cloth[1]};--c3:${b.cloth[2]};--k:${b.emb}">
+              ${now ? '<div class="ribbon"></div>' : ''}<div class="spinelabel"><div class="ring">${icon(b.emblem, b.emb)}</div><span class="vt">Stamp Book</span></div>
+              <div class="year">${b.year}</div>${done ? '<div class="wear"></div>' : ''}
+              <div class="face3 scover"><div class="clabel"><span class="t">Stamp Book</span><div class="ring">${icon(b.emblem, b.emb)}</div><span class="n">AARUSH · ${b.year}</span></div>${done ? '<div class="wear"></div>' : ''}</div>
+              <div class="face3 top"></div><div class="tip">${info}</div></div>`; }).join('')}${BOOKEND}</div></div>
+        <div class="srow2"><div class="clip">${INSIDE}</div><div class="empty">room for future years</div></div>
+        <div class="feet"><span></span><span></span></div></div>
+      <div class="sh-hint">Hover a book to see its year; click to take it off the shelf.</div></div></div>`;
+}
+const T3 = (x, y, z, ry, rx) => `translate(${x}px, ${y}px) translateZ(${z}px) rotateY(${ry}deg) rotateX(${rx}deg)`;
+
 export function createStampBook({ sb, esc, showError, dayModes, goals }) {
     let root = null, ctl = null, book = null;
 
@@ -85,7 +136,7 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
 
     function markup(bk) {
         const [cl, c, cd] = bk.cloth;
-        return `<div class="sb-top"><div class="sb-books" role="group" aria-label="Books">${BOOKS.map((b) => `<button type="button" data-book="${b.year}" aria-pressed="${b.year === bk.year}">${b.year}</button>`).join('')}</div>
+        return `<div class="sb-top"><button type="button" class="ctrl" id="sb-shelf">← Back to shelf</button>
             <span class="sp"></span><button type="button" class="ctrl" id="sb-close">Back to Today</button></div>
           <div class="sb-stage" id="sb-stage" style="--cloth:${c};--cloth-dark:${cd};--cloth-light:${cl}">
             <div class="shadow" id="sb-shadow"></div>
@@ -103,28 +154,71 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
           <div class="sr" aria-live="polite" id="sb-live"></div>`;
     }
 
-    async function open(year) {
-        const bk = BOOKS.find((b) => b.year === year) || bookFor();
-        let weeks;
-        try { weeks = await loadWeeks(bk); } catch (e) { showError(e); return; }
-        close(true);
-        book = bk;
+    function frame() {
+        if (root) return;
         root = document.createElement('div');
         root.id = 'stampbook'; root.className = 'in';
-        root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', `Stamp book ${bk.year}`);
-        root.innerHTML = markup(bk);
+        root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Stamp books');
         document.body.appendChild(root);
         document.documentElement.classList.add('ov-book');
+    }
+    // the shelf comes first; a book taken off it lands on the table and opens
+    function shelf() {
+        frame(); stopBook();
+        root.innerHTML = `<div class="sb-top"><span class="sp"></span><button type="button" class="ctrl" id="sb-close">Back to Today</button></div>${shelfHtml(bookFor())}`;
+        ctl = new AbortController();
+        const sig = ctl.signal;
+        root.querySelector('#sb-close').onclick = () => close();
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }, { signal: sig, capture: true });
+        let busy = false;
+        const pick = async (el) => {
+            if (busy) return; busy = true;
+            const year = +el.dataset.year, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const load = loadWeeks(BOOKS.find((b) => b.year === year)).catch((e) => e);
+            if (!reduce) {
+                const r = el.getBoundingClientRect(), c = root.querySelector('.case').getBoundingClientRect();
+                const dx = c.left + c.width / 2 - (r.left + r.width / 2) - 50, dy = c.top + c.height * 0.5 - (r.top + r.height / 2);
+                el.classList.add('out');
+                const a = el.animate([{ transform: T3(0, -10, 0, 0, 0) }, { transform: T3(0, -16, 10, 0, -22), offset: 0.3 },
+                    { transform: T3(dx * 0.5, dy * 0.35, 200, -30, -10), offset: 0.62 }, { transform: T3(dx, dy, 380, -62, 4) }, { transform: T3(dx, dy + 40, 900, -80, 10) }],
+                    { duration: 1150, easing: 'cubic-bezier(.45,0,.35,1)', fill: 'forwards' });
+                setTimeout(() => root?.querySelector('.sb-shelf')?.classList.add('gone'), 800);
+                await a.finished.catch(() => {});
+            }
+            const weeks = await load;
+            if (!root) return;
+            if (weeks instanceof Error) { showError(weeks); shelf(); return; }
+            openBook(year, weeks);
+        };
+        root.querySelectorAll('.sbk').forEach((el) => {
+            el.onclick = () => pick(el);
+            el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(el); } };
+        });
+        (root.querySelector(`.sbk[data-year="${bookFor().year}"]`) || root.querySelector('#sb-close')).focus({ preventScroll: true });
+    }
+    async function open(year) {
+        if (!year) return shelf();
+        let weeks;
+        try { weeks = await loadWeeks(BOOKS.find((b) => b.year === year) || bookFor()); } catch (e) { showError(e); return; }
+        frame(); openBook(year, weeks);
+    }
+    function stopBook() { ctl?.run?.stop(); ctl?.abort(); ctl = null; }
+    function openBook(year, weeks) {
+        const bk = BOOKS.find((b) => b.year === year) || bookFor();
+        stopBook();
+        book = bk;
+        root.setAttribute('aria-label', `Stamp book ${bk.year}`);
+        root.innerHTML = markup(bk);
         ctl = new AbortController();
         root.querySelector('#sb-close').onclick = () => close();
-        root.querySelectorAll('[data-book]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); if (+b.dataset.book !== book.year) open(+b.dataset.book); }));
+        root.querySelector('#sb-shelf').onclick = (e) => { e.stopPropagation(); shelf(); };
         const wear = bk.year < plannerDate().getFullYear() || mondayOf(plannerDay()) > `${bk.year}-12-24` ? 1 : Math.min(1, weeks.length / 52);
         ctl.run = runBook(root, weeks, { ...bk, wear, onClose: () => close() }, ctl.signal, esc);
         root.querySelector('#sb-close').focus({ preventScroll: true });
     }
     function close(quiet) {
         if (!root) return;
-        ctl?.run?.stop(); ctl?.abort();
+        stopBook();
         root.remove(); root = null;
         document.documentElement.classList.remove('ov-book');
         if (!quiet) document.getElementById('t-book')?.focus?.({ preventScroll: true });
