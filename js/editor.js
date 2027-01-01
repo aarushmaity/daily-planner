@@ -60,6 +60,8 @@ export function createEditor({ sb, esc, toast, showError, getCourses, calendar, 
         const drawGoals = () => {
             const sel = $('#e-goal'); if (!sel) return;
             const gs = goals.forCourse($('#e-course').value || null);
+            const cur = goalId && !gs.some((g) => g.id === goalId) ? goals.byId(goalId) : null;   // an ended goal stays linked unless changed
+            if (cur) gs.push({ ...cur, title: `${cur.title} (ended)` });
             sel.innerHTML = `<option value="">None</option>${gs.map((g) => `<option value="${g.id}"${g.id === goalId ? ' selected' : ''}>${esc(g.title)}</option>`).join('')}`;
             sel.disabled = !gs.length;
         };

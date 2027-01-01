@@ -33,6 +33,8 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
     let st = null;            // everything loaded for one render
     let draft = {};           // answers being typed, kept across check-in steps
     let next = [{}, {}, {}], ifThen = '', lastDone = {};
+    const swept = new Set();   // slipped tasks already handled in this check-in
+    const hasAnswers = (r) => !!(r && (r.went_well || r.got_in_way || r.tomorrow_first));
 
     // ---------- data ----------
     async function loadDay() {
@@ -63,13 +65,14 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
     }
     async function loadWeek() {
         const week = mondayOf(), start = new Date(`${week}T04:00`);
-        const [sess, all, plans, late] = await Promise.all([
+        const [sess, all, plans, late, wblocks] = await Promise.all([
             sb.from('focus_sessions').select('started_at, actual_min, gut_estimate_min, courses(name, aliases)').not('ended_at', 'is', null).gte('started_at', start.toISOString()),
             sb.from('focus_sessions').select('actual_min, gut_estimate_min, courses(name, aliases)').not('ended_at', 'is', null),
             sb.from('daily_plans').select('*').gte('day', week),
-            sb.from('tasks').select('id, title, due_at, snoozed_until, courses(name, aliases)').not('status', 'in', '(done,dropped)').lt('due_at', plannerDate().toISOString()).order('due_at'),
+            sb.from('tasks').select('id, title, status, due_at, snoozed_until, courses(name, aliases)').not('status', 'in', '(done,dropped)').lt('due_at', plannerDate().toISOString()).order('due_at'),
+            sb.from('time_blocks').select('starts_at').gte('starts_at', start.toISOString()),
         ]);
-        const err = [sess, all, plans, late].find((r) => r.error)?.error;
+        const err = [sess, all, plans, late, wblocks].find((r) => r.error)?.error;
         if (err) throw err;
         const days = []; for (let k = week; k <= todayKey() && days.length < 7; k = addDays(k, 1)) days.push(k);
         const musts = plans.data.flatMap((p) => p.must_do_ids || []);
@@ -84,9 +87,10 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
         try { events = await calendar?.fetchRange(new Date(`${addDays(week, 7)}T00:00`), new Date(`${addDays(week, 14)}T00:00`)); } catch { events = null; }
         return {
             week, mins: Math.round(sess.data.reduce((n, r) => n + (Number(r.actual_min) || 0), 0)),
-            days: days.length, planned: days.filter((d) => plans.data.some((p) => p.day === d && ((p.must_do_ids || []).length || p.completed_at))).length,
+            // a day with a plan: must-dos picked or blocks laid out (the same rule as Stats)
+            days: days.length, planned: days.filter((d) => wblocks.data.some((b) => todayKey(new Date(b.starts_at)) === d) || plans.data.some((p) => p.day === d && (p.must_do_ids || []).length)).length,
             musts: musts.length, mustsDone, stamps: plans.data.filter((p) => p.completed_at && days.includes(p.day)).length,
-            per, far, late: late.data || [],
+            per, far, late: (late.data || []).filter((t) => !swept.has(t.id)),
             events: (events || []).filter((e) => !e.free),
         };
     }
@@ -108,7 +112,7 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
           <div class="note">One line per answer in the book; longer ones fold into a slip you can open there.</div>`;
     }
     function planCardHtml() {
-        const s = st.day, kept = s.row?.plan_kept;
+        const s = st.day, kept = draft.plan_kept !== undefined ? draft.plan_kept : s.row?.plan_kept;
         if (!s.plan) return `<div class="mini-card"><h3>This morning's plan <span>from last night</span></h3><p class="hint">Last night's "First thing tomorrow" was empty, so there's nothing to check.</p></div>`;
         const happened = kept ?? !!s.morning;
         const status = happened ? `<span class="status done">✓ done${kept == null && s.morning ? ` · focus session at ${timeOf(s.morning.started_at)}` : ''}</span>` : '<span class="status">didn\'t happen</span>';
@@ -148,7 +152,7 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
     function dailyHtml() {
         return `<div class="rf-cols">
           <form class="card rf-form" id="rform">${chips(st.day)}${promptsHtml()}
-            <div class="rf-btns"><button type="button" class="btn" id="r-close">Close</button><button class="btn primary">${st.day.row ? 'Update stamp book' : 'Save to stamp book'}</button></div></form>
+            <div class="rf-btns"><button type="button" class="btn" id="r-close">Close</button><button class="btn primary">${hasAnswers(st.day.row) ? 'Update stamp book' : 'Save to stamp book'}</button></div></form>
           <div class="rf-side">${previewHtml()}${planCardHtml()}${objectivesCardHtml()}</div></div>`;
     }
 
@@ -215,8 +219,9 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
     async function saveDay() {
         keepDraft();
         const values = Object.fromEntries(PROMPTS.map(([k]) => [k, (draft[k] ?? st.day.row?.[k] ?? '').trim() || null]));
-        if (!Object.values(values).some(Boolean) && !st.day.row) return true;   // nothing typed: nothing to save
-        const { error } = await sb.from('daily_reflections').upsert({ day: st.day.day, ...values, focused_min: st.day.mins, tasks_done: st.day.stamped }, { onConflict: 'user_id,day' });
+        const extra = draft.plan_kept !== undefined ? { plan_kept: draft.plan_kept } : {};
+        if (!Object.values(values).some(Boolean) && !hasAnswers(st.day.row) && !('plan_kept' in extra)) return 'empty';   // nothing typed: nothing to save
+        const { error } = await sb.from('daily_reflections').upsert({ day: st.day.day, ...values, ...extra, focused_min: st.day.mins, tasks_done: st.day.stamped }, { onConflict: 'user_id,day' });
         if (error) { showError(error); return false; }
         return true;
     }
@@ -230,18 +235,19 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
             const pv = root.querySelector(`[data-pv="${t.dataset.k}"]`); if (pv) pv.textContent = t.value.split('\n')[0] || '…';
         }));
         root.querySelectorAll('[data-wobj]').forEach((cb) => (cb.onchange = async () => { await goals.tickObjective(cb.dataset.wobj, cb.checked); cb.closest('.ob')?.classList.toggle('done', cb.checked); }));
-        root.querySelector('[data-kept]')?.addEventListener('click', async (e) => {
-            const v = e.target.dataset.kept === 'yes';
-            const { error } = await sb.from('daily_reflections').upsert({ day: st.day.day, plan_kept: v }, { onConflict: 'user_id,day' });
-            if (error) return showError(error);
-            keepDraft(); render();
+        // the manual "it happened / it didn't" is saved with the entry, not on its own
+        root.querySelector('[data-kept]')?.addEventListener('click', () => {
+            keepDraft(); draft.plan_kept = root.querySelector('[data-kept]').dataset.kept === 'yes';
+            render();
         });
         root.querySelector('#rform')?.addEventListener('submit', async (e) => {
             e.preventDefault();
-            if (await saveDay()) { toast(st.day.row ? 'Stamp book entry updated' : 'Saved to your stamp book'); draft = {}; onChange?.(); close(); }
+            const ok = await saveDay();
+            if (ok === 'empty') { toast('Nothing to save yet. Write a line or two first.'); return; }
+            if (ok) { toast(hasAnswers(st.day.row) ? 'Stamp book entry updated' : 'Saved to your stamp book'); draft = {}; onChange?.(); close(); }
         });
         // check-in
-        const go = async (i) => { keepDraft(); keepNext(); if (step === 0 && i > 0 && !(await saveDay())) return; step = i; await render(); root.querySelector('.ck-body')?.scrollIntoView?.({ block: 'nearest' }); };
+        const go = async (i) => { keepDraft(); keepNext(); if (step === 0 && i > 0 && (await saveDay()) === false) return; step = i; await render(); root.querySelector('.ck-body')?.scrollIntoView?.({ block: 'nearest' }); };
         root.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => go(+b.dataset.step)));
         root.querySelector('#ck-next')?.addEventListener('click', () => go(step + 1));
         root.querySelector('#ck-back')?.addEventListener('click', () => go(step - 1));
@@ -258,8 +264,10 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
         const upd = action === 'do' ? { snoozed_until: day } : action === 'due' ? { due_at: new Date(`${day}T23:59`).toISOString() } : { status: 'dropped' };
         const { error } = await sb.from('tasks').update(upd).eq('id', id);
         if (error) return showError(error);
+        const was = t.status || 'ready';
         toast(action === 'drop' ? `Dropped "${t.title}"` : action === 'do' ? `"${t.title}" planned for ${dayLabel(day)}` : `"${t.title}" now due ${dayLabel(day)}`,
-            action === 'drop' ? async () => { await sb.from('tasks').update({ status: 'ready' }).eq('id', id); onChange?.(); render(); } : null);
+            action === 'drop' ? async () => { await sb.from('tasks').update({ status: was }).eq('id', id); swept.delete(id); onChange?.(); render(); } : null);
+        swept.add(id);
         // "do that day" keeps it past due; it leaves the sweep list either way
         st.week.late = st.week.late.filter((x) => x.id !== id);
         row.remove();
@@ -267,7 +275,7 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
     }
     async function finish() {
         keepNext();
-        if (!(await saveDay())) return;
+        if ((await saveDay()) === false) return;
         const nw = addDays(mondayOf(), 7);
         if (goals && !goals.missing) {
             await goals.setObjectives(nw, next);
@@ -275,7 +283,7 @@ export function createReflect({ sb, esc, toast, showError, onClose, goals, calen
             if (error) return showError(error);
         }
         toast('Check-in done. See you next Sunday.');
-        draft = {}; next = [{}, {}, {}]; ifThen = ''; lastDone = {}; step = 0; weekly = false;
+        draft = {}; next = [{}, {}, {}]; ifThen = ''; lastDone = {}; swept.clear(); step = 0; weekly = false;
         onChange?.();
         close();
     }

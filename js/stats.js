@@ -82,10 +82,12 @@ export function createStats({ sb, esc, showError, toast, goals }) {
 
     function render() {
         const weekStart = startOfWeek(plannerDate()), today = plannerDay();
-        const wk = sessions.filter((r) => Date.parse(r.started_at) >= weekStart.getTime());
+        const wkFrom = new Date(weekStart); wkFrom.setHours(4, 0, 0, 0);   // the week's first planner day starts Monday 4 AM
+        const wk = sessions.filter((r) => Date.parse(r.started_at) >= wkFrom.getTime());
         const mins = wk.reduce((n, r) => n + (Number(r.actual_min) || 0), 0);
         // days so far this week (Mon … today) and which had a plan: must-dos picked or blocks laid out
-        const days = []; for (let d = new Date(weekStart); plannerDay(d) <= today && days.length < 7; d.setDate(d.getDate() + 1)) days.push(plannerDay(d));
+        // day keys Mon … today, built as dates (plannerDay() of a midnight would be the day before: the planner day starts at 4 AM)
+        const days = []; for (let d = new Date(weekStart); d.toLocaleDateString('en-CA') <= today && days.length < 7; d.setDate(d.getDate() + 1)) days.push(d.toLocaleDateString('en-CA'));
         const blockDays = new Set(blocks.map((x) => plannerDay(new Date(x.starts_at))));
         const planned = days.filter((d) => blockDays.has(d) || plans.some((p) => p.day === d && (p.must_do_ids || []).length)).length;
         const weekPlans = plans.filter((p) => days.includes(p.day));

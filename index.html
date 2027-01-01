@@ -112,7 +112,7 @@
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
   const reflect = createReflect({ sb, esc, toast, showError, goals, calendar, onClose: () => showTab('today'),
     onChange: () => { loadTasks(); stats.refresh(); goals.load(); } });
-  const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
+  const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); goals.load(); },
     getPauseCheckMin: () => settings?.pause_check_min ?? 15,
     loadToday: async () => { await today.refresh(); return today.getState(); },
     getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00'),
@@ -125,7 +125,7 @@
   const dayEnd = createDayEnd({ sb, esc, onGetAhead: () => focus.getAhead(), onRest: () => focus.rest() });
   if (/[?&]dayend\b/.test(location.search)) window.__dayEnd = dayEnd;   // for testing: ?dayend lets the console play it
   const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
-    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); }, onClose: () => showTab('today') });
+    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); goals.load(); }, onClose: () => showTab('today') });
   // rest and busy days (doc U)
   const dayModes = createDayModes({ sb, showError });
   const morning = createMorning({ sb, esc, toast, showError, calendar, fmtDue, getSettings: () => settings, dayModes,
@@ -133,7 +133,7 @@
   const today = createToday({ sb, esc, toast, showError, calendar, fmtDue, getCourses: () => courses, dayModes,
     editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },
     onStart: (t) => focus.open(t),
-    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
+    onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); goals.load(); },
     onEditTask: async (id) => { await showTab('week'); week.openTask(id); } });
   const week = createWeek({ sb, esc, toast, showError, calendar, getCourses: () => courses, addTask, dayModes,
     editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },

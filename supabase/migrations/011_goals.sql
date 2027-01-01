@@ -45,12 +45,16 @@ alter table public.goals enable row level security;
 alter table public.goal_milestones enable row level security;
 alter table public.weekly_objectives enable row level security;
 alter table public.weekly_reviews enable row level security;
+drop policy if exists "own goals" on public.goals;
 create policy "own goals" on public.goals
     for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "own goal milestones" on public.goal_milestones;
 create policy "own goal milestones" on public.goal_milestones
     for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "own weekly objectives" on public.weekly_objectives;
 create policy "own weekly objectives" on public.weekly_objectives
     for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "own weekly reviews" on public.weekly_reviews;
 create policy "own weekly reviews" on public.weekly_reviews
     for all using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 grant select, insert, update, delete on public.goals, public.goal_milestones, public.weekly_objectives, public.weekly_reviews to authenticated;

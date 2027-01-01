@@ -117,11 +117,28 @@ export function createGoals({ sb, esc, toast, showError, getCourses, onChange })
     }
 
     // ---------- the goal editor (a small card over the page) ----------
-    let modal = null;
-    function closeEditor() { modal?.remove(); modal = null; document.removeEventListener('keydown', onKey, true); }
-    function onKey(e) { if (e.key === 'Escape' && modal) { e.preventDefault(); e.stopPropagation(); closeEditor(); } }
+    let modal = null, opener = null;
+    function closeEditor() {
+        if (!modal) return;
+        modal.remove(); modal = null; document.removeEventListener('keydown', onKey, true);
+        if (opener?.isConnected) opener.focus({ preventScroll: true });
+        opener = null;
+    }
+    function onKey(e) {
+        if (!modal) return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeEditor(); return; }
+        if (e.key === 'Tab') {   // keep Tab inside the card
+            const f = [...modal.querySelectorAll('input, select, button, textarea')].filter((el) => !el.disabled && el.offsetParent !== null);
+            if (!f.length) return;
+            const i = f.indexOf(document.activeElement);
+            if (e.shiftKey && (i <= 0)) { e.preventDefault(); f.at(-1).focus(); }
+            else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus(); }
+        }
+    }
     function openEditor(goal = null, { courseId = null } = {}) {
+        const from = document.activeElement;
         closeEditor();
+        opener = from;
         const g = goal || { title: '', course_id: courseId, measure: 'milestones', ends_on: null };
         let steps = goal ? stepsOf(goal).map((s) => ({ ...s })) : [];
         const courses = getCourses();

@@ -986,7 +986,7 @@ body.sunrise-rise #tabs, body.sunrise-rise #signout { animation: sr-down .8s cub
 /* Today: this week's objectives, under Must-dos */
 .weekrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .weekrow:empty { display: none; }
-.weekrow .lbl { font: 700 12.5px Quicksand, sans-serif; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; margin-right: 2px; }
+.weekrow .lbl { margin-right: 2px; }
 .wobj { display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px 4px 8px; border: 1.5px solid var(--line); border-radius: 999px; font: 600 13.5px Outfit, sans-serif; cursor: pointer; background: rgba(255,255,255,.5); }
 .wobj input { position: absolute; opacity: 0; pointer-events: none; }
 .wobj .bx { width: 16px; height: 16px; border: 1.5px solid var(--ink); border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--card); }
