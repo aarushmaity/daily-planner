@@ -145,6 +145,13 @@
   $('#t-book').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stampBook.open(); } });
   if (/[?&]book\b/.test(location.search)) window.__stampBook = stampBook;
   const reminders = createReminders({ calendar, esc, focus, getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00') });
+  // the palette follows the clock (doc O): paper 5 AM–3 PM, lamplit 3–8 PM, night 8 PM–5 AM. ?theme=night to try one.
+  function setTheme() {
+    const h = new Date().getHours(), pick = (location.search.match(/[?&]theme=(paper|lamplit|night)/) || [])[1];
+    const t = pick || (h >= 5 && h < 15 ? 'paper' : h >= 15 && h < 20 ? 'lamplit' : 'night');
+    if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
+  }
+  setTheme(); setInterval(setTheme, 60000);
   function setGreeting() { $('#greet .gm').textContent = greeting(); }
   setGreeting(); setInterval(setGreeting, 5 * 60000);
   const AREA_DEFAULT_TYPE = { school: 'hw', apps: 'application', projects: 'project', fellowship: 'research', personal: 'personal', service: 'admin' };

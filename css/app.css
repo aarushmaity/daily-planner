@@ -1087,3 +1087,53 @@ body.sunrise-rise #tabs, body.sunrise-rise #signout { animation: sr-down .8s cub
 #t-book { cursor: pointer; position: relative; top: 0; transition: top .15s, box-shadow .15s; }
 #t-book:hover { top: -2px; box-shadow: 0 5px 0 var(--ink); }
 #t-book:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* ---------- clock themes (doc O, step 17): 5 AM–3 PM paper, 3–8 PM lamplit, 8 PM–5 AM night ----------
+   Same layout and components; only the palette and textures change. Cards stay cream at night so everything
+   inside them reads the same; only what sits straight on the page background turns light. Glow only at night. */
+html[data-theme="lamplit"] {
+    --bg: #F5E2BC; --rule: rgba(176, 123, 74, .16); --card: #FFF8E9; --soft: #F8E9CB; --line: #E8D2A8; --accent: #F2A27F;
+}
+html[data-theme="lamplit"] body {
+    background-image: radial-gradient(ellipse 60% 50% at 18% 0%, rgba(255, 214, 140, .55), transparent 70%),
+        repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px);
+    background-attachment: fixed;
+}
+html[data-theme="night"] {
+    --bg: #1E2642; --rule: rgba(255, 255, 255, .035); --card: #FFF8EC; --soft: #F3EADA; --line: #E6DAC6; --accent: #F2A27F;
+    --on-bg: #EFE6D6; --on-bg-muted: #B8B3C8;
+    --shadow: 0 3px 0 #0E1326; --shadow-sm: 0 2px 0 #0E1326;
+}
+html[data-theme="night"] body {
+    color: var(--ink);
+    background-image:
+        radial-gradient(1.2px 1.2px at 12% 18%, rgba(255,255,255,.75), transparent 60%), radial-gradient(1px 1px at 33% 7%, rgba(255,255,255,.6), transparent 60%),
+        radial-gradient(1.4px 1.4px at 58% 14%, rgba(255,255,255,.8), transparent 60%), radial-gradient(1px 1px at 76% 5%, rgba(255,255,255,.55), transparent 60%),
+        radial-gradient(1.2px 1.2px at 90% 22%, rgba(255,255,255,.7), transparent 60%), radial-gradient(1px 1px at 46% 30%, rgba(255,255,255,.45), transparent 60%),
+        radial-gradient(1px 1px at 6% 62%, rgba(255,255,255,.4), transparent 60%), radial-gradient(1.2px 1.2px at 96% 70%, rgba(255,255,255,.5), transparent 60%),
+        radial-gradient(ellipse 70% 45% at 50% 0%, rgba(120, 130, 200, .16), transparent 70%);
+    background-attachment: fixed;
+}
+/* what sits straight on the night background */
+html[data-theme="night"] .greet h1, html[data-theme="night"] .pg-h { color: var(--on-bg); }
+html[data-theme="night"] .greet .sub, html[data-theme="night"] .pg-sub { color: var(--on-bg-muted); }
+html[data-theme="night"] #signout, html[data-theme="night"] .st-top .linkbtn, html[data-theme="night"] .rf-links .linkbtn { color: var(--on-bg); }
+html[data-theme="night"] #cheat > summary, html[data-theme="night"] #calendar, html[data-theme="night"] #calendar .hint,
+html[data-theme="night"] #calendar button.linkbtn, html[data-theme="night"] .rf-side > .note, html[data-theme="night"] #chips .chip { color: var(--on-bg-muted); }
+html[data-theme="night"] #cheat > summary u, html[data-theme="night"] #calendar a { color: var(--on-bg); }
+html[data-theme="night"] .ck-step { color: var(--on-bg); }
+html[data-theme="night"] .ck-step .m { color: var(--on-bg-muted); }
+html[data-theme="night"] .ck-step .num { color: var(--ink); }
+html[data-theme="night"] .ck-step.now { color: var(--ink); }
+html[data-theme="night"] .ck-step.now .m { color: var(--muted); }
+html[data-theme="night"] .ck-step:not(.now):hover { border-color: rgba(255,255,255,.18); }
+/* the night tab bar: dark navy, light text, a glowing cream pill for the selected tab */
+html[data-theme="night"] .tabs { background: #141A33; border-color: #0E1326; box-shadow: 0 3px 0 #0A0E1E; }
+html[data-theme="night"] .tabs button { color: #C9C4D8; }
+html[data-theme="night"] .tabs button:hover { background: rgba(255,255,255,.08); color: #FFF8EC; }
+html[data-theme="night"] .tabs button[aria-selected="true"] { background: #FFF3DC; color: #2A2440; box-shadow: 0 0 14px rgba(255, 226, 170, .55); }
+/* glow only at night: subject dots */
+html[data-theme="night"] .sdot:not(.plain) { box-shadow: 0 0 10px color-mix(in srgb, currentColor 0%, transparent), 0 0 9px rgba(255, 236, 200, .45); }
+html[data-theme="night"] #wk-title { color: var(--on-bg); }
+html[data-theme="night"] #wk-count, html[data-theme="night"] #wk-show > b, html[data-theme="night"] .wk-hint { color: var(--on-bg-muted); }
+html[data-theme="night"] .wk-head .btn, html[data-theme="night"] .wk-head button { box-shadow: 0 2px 0 #0E1326; }
