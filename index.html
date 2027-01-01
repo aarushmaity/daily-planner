@@ -150,6 +150,7 @@
     const h = new Date().getHours(), pick = (location.search.match(/[?&]theme=(paper|lamplit|night)/) || [])[1];
     const t = pick || (h >= 5 && h < 15 ? 'paper' : h >= 15 && h < 20 ? 'lamplit' : 'night');
     if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
+    if (typeof setGreeting === 'function') setGreeting();
   }
   setTheme(); setInterval(setTheme, 60000);
   function setGreeting() { $('#greet .gm').textContent = greeting(); }

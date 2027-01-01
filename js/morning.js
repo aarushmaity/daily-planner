@@ -111,7 +111,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         const cands = mustCandidates();
         picks = picks.filter((id) => cands.some((t) => t.id === id));
         return `<div class="prep">
-          <div class="pintro"><div class="pt">Before we begin</div><div class="ps">Two quick decisions, then we'll lay out your ${new Date().getHours() < 12 ? 'day' : 'afternoon'}.</div>
+          <div class="pintro"><div class="pt">Before we begin</div><div class="ps">Two quick decisions, then we'll lay out your ${new Date().getHours() < 12 ? 'day' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}.</div>
             ${st.firstThing ? `<div class="first">First thing, from last night: <span>${esc(st.firstThing)}</span></div>` : ''}</div>
           ${left.length ? `<div class="psec"><div class="ph">Didn't get to these <span>from before today · no rush, just decide</span></div>
             ${left.map((t) => `<div class="lrow">${dotI(t)}<div><div class="tt">${esc(t.title)}</div><div class="ss">${esc(dueText(t))}</div></div>
@@ -119,7 +119,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
           <div class="psec"><div class="ph">Pick up to 3 must-dos <span>${picks.length} of 3</span></div>
             <div class="mchips">${cands.length ? cands.map((t) => { const on = picks.includes(t.id); return `<button type="button" class="mc${on ? ' on' : ''}" data-pick="${t.id}" aria-pressed="${on}" style="--tint:${colorsOf(t.subj).tint}"${!on && picks.length >= 3 ? ' disabled' : ''}>${dotI(t, 24)}${esc(t.title)} <span class="du">${esc(dueText(t))}</span></button>`; }).join('') : '<p class="hint">Nothing open right now.</p>'}</div>
             <div class="pnote">Suggested ones are already picked. Must-dos go first on the timeline and show at the top of Today.</div></div>
-          <div><button class="btn primary big" id="m-toplan" type="button">Plan my ${new Date().getHours() < 12 ? 'day' : 'afternoon'} →</button></div>
+          <div><button class="btn primary big" id="m-toplan" type="button">Plan my ${new Date().getHours() < 12 ? 'day' : new Date().getHours() < 17 ? 'afternoon' : 'evening'} →</button></div>
         </div>`;
     }
 
@@ -219,7 +219,7 @@ export function createMorning({ sb, esc, toast, showError, calendar, fmtDue, get
         const calNote = st.events === null ? '<div class="calnote">Google Calendar isn\'t connected, so blocks only avoid each other.</div>'
             : st.events === undefined ? '<div class="calnote">Couldn\'t load your calendar just now; blocks below ignore it.</div>' : '';
         const nowM = minOfDay(new Date()), up = Math.ceil(nowM / 5) * 5, val = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-        return `<div class="pchead"><span class="pct">Plan your ${FROM < 720 ? 'day' : 'afternoon'}</span>${legend}
+        return `<div class="pchead"><span class="pct">Plan your ${FROM < 720 ? 'day' : FROM < 1020 ? 'afternoon' : 'evening'}</span>${legend}
             <span class="sfrom"><button type="button" class="btn sm" id="m-fromgo">Start from</button><input type="time" id="m-from" step="300" value="${val(fromMin ?? up)}" aria-label="Start suggestions from"></span></div>
           <div class="strip">${summary}<button type="button" id="m-change">Change</button></div>
           ${calNote}

@@ -119,14 +119,14 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
                 const subj = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
                 const mode = dayModes?.get(key)?.kind;
                 let state = key > today ? 'future' : plan?.completed_at ? 'full' : key === today ? 'today' : mode === 'rest' && !dn.length ? 'rest' : dn.length ? 'part' : 'none';
-                if (state === 'full' && !subj) state = 'part';
+                if (state === 'full' && !dn.length) state = 'none';   // a day marked complete with nothing finished that day: no stamp
+                else if (state === 'full' && !subj) state = 'part';
                 const r = refl.find((x) => x.day === key);
                 const note = r && (r.went_well || r.got_in_way || r.tomorrow_first) ? [r.went_well, r.got_in_way, r.tomorrow_first]
                     : bk.year === 2026 && CREATION[key] ? CREATION[key] : null;
                 days.push({ d, key, subj: subj || 'plan', total: planned.size, done: dn.length, state, rot: (rnd() * 22 - 13).toFixed(1),
                     min: Math.round((sessBy[key] || []).reduce((a, s) => a + (Number(s.actual_min) || 0), 0)),
                     note, labels: note && !(r && (r.went_well || r.got_in_way || r.tomorrow_first)) ? ['BUILT', 'BUILT', 'BUILT'] : null });
-                if (state === 'full' && !dn.length) days.at(-1).state = 'part';
             }
             const wo = objs.filter((o) => o.week_start === wk).sort((a, b) => a.position - b.position);
             const rv = reviews.find((x) => x.week_start === wk);
@@ -154,6 +154,8 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
           <div class="sr" aria-live="polite" id="sb-live"></div>`;
     }
 
+    // everything behind the book is inert while it's open, so Tab stays inside
+    const setInert = (on) => { for (const el of document.body.children) if (el !== root && el.tagName !== 'SCRIPT') el.inert = on; };
     function frame() {
         if (root) return;
         root = document.createElement('div');
@@ -161,6 +163,7 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
         root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Stamp books');
         document.body.appendChild(root);
         document.documentElement.classList.add('ov-book');
+        setInert(true);
     }
     // the shelf comes first; a book taken off it lands on the table and opens
     function shelf() {
@@ -219,6 +222,7 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
     function close(quiet) {
         if (!root) return;
         stopBook();
+        setInert(false);
         root.remove(); root = null;
         document.documentElement.classList.remove('ov-book');
         if (!quiet) document.getElementById('t-book')?.focus?.({ preventScroll: true });
@@ -260,10 +264,10 @@ function runBook(root, weeks, opts, signal, esc) {
         return `<div class="wk">Week of ${fmt(wk.start)}</div><div class="range">${fmt(wk.start)} – ${fmt(end)}</div>` +
           `<div class="grid">${wk.days.slice(0, 4).map(slot).join('')}</div><span class="pno">${2 * j + 1}</span>`;
       }
-      const stamped = wk.days.filter(x => x.state === 'full').length;
+      const stamped = wk.days.filter(x => x.state === 'full' || x.state === 'part').length;   // some done still counts (the legend)
       const past = wk.days.filter(x => x.state !== 'future' && x.state !== 'today' && x.state !== 'none');
       const mins = wk.days.reduce((a, x) => a + (x.min || 0), 0);
-      const tally = {}; past.forEach(x => { if (x.state !== 'rest' && x.subj) tally[x.subj] = (tally[x.subj] || 0) + 1; });
+      const tally = {}; past.forEach(x => { if ((x.state === 'full' || x.state === 'part') && x.done) tally[x.subj] = (tally[x.subj] || 0) + 1; });
       const dots = Object.entries(tally).map(([k, n]) => `<span><i style="--c:${SUBJ[k].c}"></i>${SUBJ[k].name} ${n}</span>`).join('');
       return `<div class="grid" style="margin-top:62px">${wk.days.slice(4).map(slot).join('')}` +
         `<div class="summary"><h3>This week</h3><span class="big">${stamped} of 7 stamped</span><span class="small">${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m focused</span><div class="dots">${dots}</div></div></div>` +

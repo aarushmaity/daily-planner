@@ -201,7 +201,7 @@
 #stampbook .ctrl:hover { top: -1px; box-shadow: 0 3px 0 #3A3530; }
 /* the app's own .book, .sheet and .stamp rules must not reach the book's parts */
 #stampbook .book { display: block; align-items: initial; gap: 0; padding: 0; background: none; }
-#stampbook .sheet { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+#stampbook .sheet { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; margin: 0; }
 #stampbook .sheet:empty { display: block; }
 #stampbook .stamp::before { content: none; }
 #stampbook .stamp { position: static; flex: initial; background: none; }
@@ -291,3 +291,9 @@
   #stampbook .sb-shelf .srow2.top { overflow: visible; }   /* lets the hover label and ribbon rise above the shelf */
   #stampbook .sb-shelf .srow2 .clip { position: absolute; inset: 0; overflow: hidden; border-radius: 4px; }
 
+/* the check-in card never runs past the page: one line per objective, the if-then at most two */
+#stampbook .checkin .o { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#stampbook .checkin .o .box { display: inline-flex; margin-right: 7px; vertical-align: -1px; }
+#stampbook .checkin .if { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#stampbook .pg.r.notes:has(.checkin:not(.pending)) .entry .ln { height: 23px; }
+#stampbook .pg.r.notes:has(.checkin:not(.pending)) .entry .dl { height: 23px; }
