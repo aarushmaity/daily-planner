@@ -8,7 +8,7 @@ import { subjectOf, dot } from './subjects.js';
 const pad = (n) => String(n).padStart(2, '0');
 const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-export function createEditor({ sb, esc, toast, showError, getCourses, calendar, onSaved, onDeleted }) {
+export function createEditor({ sb, esc, toast, showError, getCourses, calendar, goals, onSaved, onDeleted }) {
     let confirming = false;
 
     function html(t) {
@@ -37,6 +37,7 @@ export function createEditor({ sb, esc, toast, showError, getCourses, calendar, 
           <button type="button" class="linkbtn" id="e-plan-clear"${t.snoozed_until ? '' : ' hidden'}>Clear</button></span></label>
         <label>Estimate <span class="ed-unit"><input id="e-est" type="number" min="1" value="${t.estimate_min ?? ''}"><span>min</span></span></label>
         <label>Problems <input id="e-units" type="number" min="1" value="${t.units ?? ''}"></label>
+        ${goals && !goals.missing && goals.active().length ? `<label>Goal <select id="e-goal" aria-label="Goal"></select></label>` : ''}
       </div>
       <p class="ed-note hint" id="e-note" hidden></p>
       <div class="ed-btns"><button type="button" class="btn" id="e-cancel">Cancel</button><button class="btn primary">Save</button></div>
@@ -53,7 +54,23 @@ export function createEditor({ sb, esc, toast, showError, getCourses, calendar, 
         $('#e-del').onclick = () => { confirming = true; container.innerHTML = html(t); wire(container, t, close); };
         $('#e-del-no')?.addEventListener('click', () => { confirming = false; container.innerHTML = html(t); wire(container, t, close); });
         $('#e-del-yes')?.addEventListener('click', () => remove(t));
-        $('#e-course').onchange = () => { $('#e-dot').innerHTML = dot(subjectOf(getCourses().find((c) => c.id === $('#e-course').value)), 22); };
+        // the goal picker lists the subject's active goals; the task's current goal is read here, so the
+        // task lists don't need to select goal_id (it isn't there until migration 011 is run)
+        let goalId = null, goalRead = false;
+        const drawGoals = () => {
+            const sel = $('#e-goal'); if (!sel) return;
+            const gs = goals.forCourse($('#e-course').value || null);
+            sel.innerHTML = `<option value="">None</option>${gs.map((g) => `<option value="${g.id}"${g.id === goalId ? ' selected' : ''}>${esc(g.title)}</option>`).join('')}`;
+            sel.disabled = !gs.length;
+        };
+        if ($('#e-goal')) {
+            drawGoals();
+            sb.from('tasks').select('goal_id').eq('id', t.id).maybeSingle().then(({ data, error }) => { if (!error) { goalId = data?.goal_id ?? null; goalRead = true; drawGoals(); } });
+        }
+        $('#e-course').onchange = () => {
+            $('#e-dot').innerHTML = dot(subjectOf(getCourses().find((c) => c.id === $('#e-course').value)), 22);
+            if ($("#e-goal")) { const gs = goals.forCourse($("#e-course").value || null); goalId = gs.length === 1 ? gs[0].id : null; goalRead = true; drawGoals(); }
+        };
         $('#e-plan').oninput = () => { $('#e-plan-clear').hidden = !$('#e-plan').value; note(); };
         $('#e-date').oninput = note;
         $('#e-plan-clear').onclick = () => { $('#e-plan').value = ''; $('#e-plan-clear').hidden = true; note(); };
@@ -79,6 +96,7 @@ export function createEditor({ sb, esc, toast, showError, getCourses, calendar, 
                 snoozed_until: $('#e-plan').value || null,
             };
             if (est !== t.estimate_min) Object.assign(upd, { estimate_min: est, remaining_min: est, estimate_source: est ? 'manual' : 'default' });
+            if ($('#e-goal') && goalRead) upd.goal_id = $('#e-goal').value || null;
             const { error } = await sb.from('tasks').update(upd).eq('id', t.id);
             if (error) return showError(error);
             confirming = false;

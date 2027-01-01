@@ -42,6 +42,7 @@
           <div class="plan-head"><h2>Today's plan</h2><div class="prog" id="t-prog"></div>
             <button id="todaybtn" class="btn sm" type="button">Plan my day</button></div>
           <div class="musts" id="t-musts"></div>
+          <div class="weekrow" id="t-week"></div>
           <section id="morning"></section>
           <div class="rows" id="t-rows"><p class="hint">Loading…</p></div>
         </section>
@@ -62,7 +63,7 @@
     <div class="pane wide" id="pane-week" role="tabpanel" aria-label="Week" hidden><div id="week"></div></div>
     <div class="pane" id="pane-log" role="tabpanel" aria-label="Log time" hidden><div class="sheet"><section id="logtime"></section></div></div>
     <div class="pane" id="pane-reflect" role="tabpanel" aria-label="Reflect" hidden><div class="sheet"><section id="reflect"></section></div></div>
-    <div class="pane" id="pane-stats" role="tabpanel" aria-label="Stats" hidden><div class="sheet"><section id="stats"></section></div></div>
+    <div class="pane wide" id="pane-stats" role="tabpanel" aria-label="Stats" hidden><section id="stats"></section></div>
   </main>
 </div>
 
@@ -86,6 +87,7 @@
   import { createReminders } from './js/reminders.js';
   import { createDayEnd } from './js/dayend.js';
   import { createDayModes } from './js/daymodes.js';
+  import { createGoals } from './js/goals.js';
   import { plannerDay, plannerDate } from './js/day.js';
   import { shouldPlay, loadRecap, playSunrise } from './js/sunrise.js';
   import { subjectOf } from './js/subjects.js';
@@ -100,7 +102,11 @@
   let courses = [];
   let tasks = [];
   let settings = null;          // your row in the settings table (null = defaults)
-  const stats = createStats({ sb, esc, showError });
+  // goals and weekly objectives (doc Q); the "This week" row under Must-dos
+  const goals = createGoals({ sb, esc, toast, showError, getCourses: () => courses });
+  function renderWeekRow() { const el = $('#t-week'); el.innerHTML = goals.weekRowHtml(); goals.wireWeekRow(el); }
+  goals.onChange(() => { renderWeekRow(); renderChips(); });
+  const stats = createStats({ sb, esc, showError, toast, goals });
   const reflect = createReflect({ sb, esc, toast, showError, onClose: () => showTab('today') });
   const calendar = createCalendar({ sb, clientId: GOOGLE_CLIENT_ID, esc, showError, toast });
   const focus = createFocus({ sb, esc, toast, showError, onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); },
@@ -180,6 +186,7 @@
     courses = data;
     renderCheat();
     try { await dayModes.load(); } catch (e) { console.warn('rest days not loaded', e); }
+    try { await goals.load(); } catch (e) { console.warn('goals not loaded', e); }
     await loadTasks();
     await focus.restore();
     calendar.refresh();
@@ -262,8 +269,17 @@
     if (p.estimate_min) chips.push('~' + fmtMin(p.estimate_min));
     if (p.units) chips.push(`${p.units} problems`);
     if (p.importance !== 'should') chips.push(p.importance);
-    $('#chips').innerHTML = chips.map((c) => (c.startsWith('<') ? c : `<span class="chip">${esc(c)}</span>`)).join('');
+    // a subject with one active goal links to it; with two, pick one here (or none)
+    const gs = p.course ? goals.forCourse(p.course.id) : [];
+    if (qaPick.course !== p.course?.id) qaPick = { course: p.course?.id, goal: gs.length === 2 ? gs[0].id : null };
+    if (gs.length === 1) chips.push(`goal: ${gs[0].title}`);
+    let pick = '';
+    if (gs.length === 2) pick = `<span class="gpick" role="radiogroup" aria-label="Which goal?"><span class="gpl">Goal:</span>${[...gs.map((g) => [g.id, g.title]), ['none', 'none']].map(([id, t]) =>
+      `<button type="button" role="radio" aria-checked="${(qaPick.goal ?? 'none') === id}" data-qgoal="${id}">${esc(t)}</button>`).join('')}</span>`;
+    $('#chips').innerHTML = chips.map((c) => (c.startsWith('<') ? c : `<span class="chip">${esc(c)}</span>`)).join('') + pick;
+    $('#chips').querySelectorAll('[data-qgoal]').forEach((b) => (b.onclick = () => { qaPick.goal = b.dataset.qgoal === 'none' ? null : b.dataset.qgoal; renderChips(); $('#qa').focus(); }));
   }
+  let qaPick = { course: undefined, goal: null };
   $('#qa').addEventListener('input', renderChips);
 
   // the cheat sheet card closes on Esc or a click outside it
@@ -293,7 +309,7 @@
   // add a task from quick-add text; dueDay (YYYY-MM-DD) is the default due date when the text gives none (week page "+ Add task")
   // returns the parsed task once it's saved (false if not). planToday: a task with no date is planned for today
   // (quick-add inside focus mode), so it shows up in today's list.
-  async function addTask(raw, dueDay, { planToday = false } = {}) {
+  async function addTask(raw, dueDay, { planToday = false, goalId } = {}) {
     const p = parseQuickAdd(raw, courses, chrono);
     if (!p.title) return false;
     if (p.unknownTag) { toast(`No course called #${p.unknownTag}. Fix the tag or remove it.`); return false; }
@@ -312,6 +328,10 @@
       raw_input: raw,
     };
     if (planToday && !due) row.snoozed_until = plannerDay();
+    // link to the subject's goal: its only active one, or the one picked in quick-add (doc Q)
+    const gs = p.course ? goals.forCourse(p.course.id) : [];
+    const gid = goalId !== undefined ? goalId : gs.length === 1 ? gs[0].id : null;
+    if (gid && !goals.missing) row.goal_id = gid;
     const { data, error } = await sb.from('tasks').insert(row).select('id').single();
     if (error) { showError(error); return false; }
     await loadTasks();
@@ -326,7 +346,7 @@
     e.preventDefault();
     const raw = $('#qa').value.trim();
     if (!raw) return;
-    if (await addTask(raw)) { $('#qa').value = ''; renderChips(); }
+    if (await addTask(raw, undefined, { goalId: qaPick.goal ?? undefined })) { qaPick = { course: undefined, goal: null }; $('#qa').value = ''; renderChips(); goals.load(); }
     else $('#qa').focus();
   };
 
@@ -341,8 +361,8 @@
     if (!$('#pane-week').hidden) week.refresh();
   }
 
-  const editor = createEditor({ sb, esc, toast, showError, getCourses: () => courses, calendar,
-    onSaved: async () => { today.stopEditing(); week.stopEditing(); await loadTasks(); week.refresh(); morning.refresh(); },
+  const editor = createEditor({ sb, esc, toast, showError, getCourses: () => courses, calendar, goals,
+    onSaved: async () => { today.stopEditing(); week.stopEditing(); await loadTasks(); week.refresh(); morning.refresh(); goals.load(); },
     onDeleted: async () => { today.stopEditing(); week.stopEditing(); await loadTasks(); week.refresh(); morning.refresh(); } });
 
   // ---------- toast ----------
