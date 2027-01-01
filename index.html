@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/sacramento@5.1.1/400.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/gochi-hand@5.1.1/400.css">
   <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/stampbook.css">
 </head>
 <body>
 <div id="page">
@@ -55,7 +56,7 @@
           <details id="cheat" class="hint"><summary>#course · @type · ~45m · x15 · ! must · fri, tomorrow 4pm · <u>all</u></summary><div id="cheatbody"></div></details>
           <div class="subj-chips" id="t-chips" role="group" aria-label="Subjects"></div>
           <section class="card cu-card" aria-label="Coming up"><h2>Coming up</h2><div id="t-coming"></div></section>
-          <section class="card book" id="t-book" aria-label="Stamp book"></section>
+          <section class="card book" id="t-book" aria-label="Open your stamp book" role="button" tabindex="0"></section>
           <section id="calendar"></section>
         </aside>
       </div>
@@ -88,6 +89,7 @@
   import { createDayEnd } from './js/dayend.js';
   import { createDayModes } from './js/daymodes.js';
   import { createGoals } from './js/goals.js';
+  import { createStampBook } from './js/stampbook.js';
   import { plannerDay, plannerDate } from './js/day.js';
   import { shouldPlay, loadRecap, playSunrise } from './js/sunrise.js';
   import { subjectOf } from './js/subjects.js';
@@ -137,6 +139,11 @@
     editor: { html: (t) => editor.html(t), wire: (...a) => editor.wire(...a), reset: () => editor.reset() },
     onChange: () => { today.refresh(); morning.refresh(); } });
   dayModes.onChange(() => today.render());
+  // the stamp book: opens from Today's stamp book card
+  const stampBook = createStampBook({ sb, esc, showError, dayModes, goals });
+  $('#t-book').addEventListener('click', () => stampBook.open());
+  $('#t-book').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stampBook.open(); } });
+  if (/[?&]book\b/.test(location.search)) window.__stampBook = stampBook;
   const reminders = createReminders({ calendar, esc, focus, getCutoff: () => (settings?.work_end ? String(settings.work_end).slice(0, 5) : '23:00') });
   function setGreeting() { $('#greet .gm').textContent = greeting(); }
   setGreeting(); setInterval(setGreeting, 5 * 60000);

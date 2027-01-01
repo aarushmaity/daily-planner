@@ -168,7 +168,7 @@ export function createToday({ sb, esc, toast, showError, calendar, fmtDue, edito
             `<button type="button" class="schip${filter === k ? ' on' : ''}" data-subj="${k}" aria-pressed="${filter === k}" title="Filter to ${SUBJECTS[k].name} · while typing, adds #${SUBJECTS[k].tag}">${dot(k, 22)}${SUBJECTS[k].name}</button>`).join('');
 
         document.getElementById('t-book').innerHTML = `<div class="bookstack">${['calc', 'chem', 'fin'].map((k) => `<span style="background:${colorsOf(k).dot}"></span>`).join('')}</div>
-            <div><div class="bk-h">${st.stampedDays} day${st.stampedDays === 1 ? '' : 's'} stamped</div><div class="hint">Your stamp book is coming soon</div></div>`;
+            <div><div class="bk-h">${st.stampedDays} day${st.stampedDays === 1 ? '' : 's'} stamped</div><div class="hint">Open your stamp book →</div></div>`;
     }
 
     // ---------- stamping ----------

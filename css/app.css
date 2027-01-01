@@ -496,7 +496,7 @@ body:has(#focusbar:not([hidden])) #morning .tips, body:has(#donebanner:not([hidd
 /* ---------- focus mode (doc T, step 8) ---------- */
 /* while a full-screen scene is up (focus, the end of the day, the morning), the page underneath can't scroll,
    so no scrollbar shows beside it */
-html.ov-focus, html.ov-focus body, html.ov-dayend, html.ov-dayend body, html.ov-sunrise, html.ov-sunrise body { overflow: hidden; }
+html.ov-book, html.ov-book body, html.ov-focus, html.ov-focus body, html.ov-dayend, html.ov-dayend body, html.ov-sunrise, html.ov-sunrise body { overflow: hidden; }
 #page { transition: opacity .4s ease, transform .4s ease; transform-origin: 50% 0; }
 #page.fm-away { opacity: 0; transform: scale(.97); }
 .cu-row { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
@@ -1084,3 +1084,6 @@ body.sunrise-rise #tabs, body.sunrise-rise #signout { animation: sr-down .8s cub
 .ifthen textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 @media (max-width: 1100px) { .rf-cols, .ck { grid-template-columns: 1fr; } .ck-steps { flex-direction: row; flex-wrap: wrap; } .lookback { grid-template-columns: 1fr 1fr; } }
 .rf-preview h3, .mini-card h3 { color: var(--ink); text-transform: none; letter-spacing: 0; }
+#t-book { cursor: pointer; position: relative; top: 0; transition: top .15s, box-shadow .15s; }
+#t-book:hover { top: -2px; box-shadow: 0 5px 0 var(--ink); }
+#t-book:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

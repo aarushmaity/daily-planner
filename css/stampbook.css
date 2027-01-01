@@ -1,0 +1,208 @@
+/* The stamp book (doc Q, doc O; ported from the approved "Stamp book prototype"). Every rule is scoped to #stampbook. */
+#stampbook { --W: 420px; --H: 540px; --paper: #FFFBF2; --ink: #3A3530; --muted: #7A6F63; --cloth: #6E8A6B; --cloth-dark: #5A7458; --cloth-light: #8FA88B;
+  position: fixed; inset: 0; z-index: 80; overflow: hidden; font-family: Outfit, system-ui, sans-serif; color: var(--ink); color-scheme: light;
+  background: radial-gradient(ellipse at 50% 40%, rgba(255, 236, 200, 0.55), transparent 60%), repeating-linear-gradient(0deg, transparent 0 31px, rgba(160, 140, 110, 0.10) 31px 32px), #EFE6D4; }
+#stampbook * { box-sizing: border-box; }
+#stampbook.in { animation: sb-in .35s ease-out; }
+@keyframes sb-in { from { opacity: 0; } to { opacity: 1; } }
+#stampbook .sb-top { position: fixed; top: 18px; left: 20px; right: 20px; display: flex; align-items: center; gap: 10px; z-index: 5; }
+#stampbook .sb-top .sp { flex: 1; }
+#stampbook .sb-books { display: inline-flex; border: 1.5px solid #3A3530; border-radius: 999px; overflow: hidden; background: #FFFDF8; box-shadow: 0 2px 0 #3A3530; }
+#stampbook .sb-books button { border: 0; background: none; font: 700 13px Quicksand, sans-serif; padding: 8px 14px; cursor: pointer; color: #3A3530; }
+#stampbook .sb-books button + button { border-left: 1.5px solid #3A3530; }
+#stampbook .sb-books button[aria-pressed="true"] { background: #F4C7B8; }
+
+  #stampbook .sb-stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; perspective: 2200px; }
+  #stampbook .lift { position: relative; transform-style: preserve-3d; z-index: 1; }
+  #stampbook .dust { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 0; pointer-events: none; }
+  #stampbook .puff { position: absolute; width: 90px; height: 70px; margin: -35px 0 0 -45px; border-radius: 50%; background: radial-gradient(rgba(168, 140, 98, 0.75), rgba(190, 165, 125, 0.45) 45%, rgba(214, 196, 165, 0) 70%); opacity: 0; filter: blur(3px); }
+  #stampbook .speck { position: absolute; width: 5px; height: 5px; margin: -2px 0 0 -2px; border-radius: 50%; background: #B89F78; opacity: 0; }
+  #stampbook .shadow {
+    position: absolute; left: 50%; top: 50%; z-index: 0; width: calc(var(--W) * 1.05); height: calc(var(--H) * 1.02);
+    transform: translate(-50%, -46%); border-radius: 18px; background: rgba(60, 40, 20, 0.35);
+    filter: blur(22px); pointer-events: none;
+  }
+  #stampbook .book { position: relative; width: calc(var(--W) * 2); height: var(--H); transform-style: preserve-3d; }
+
+  #stampbook /* sage flannel: white plaid over darker green bands, #stampbook on the cloth weave */
+  .board, #stampbook .cover-face {
+    background:
+      repeating-linear-gradient(90deg, transparent 0 40px, rgba(255, 252, 240, .30) 40px 52px, transparent 52px 58px, rgba(255, 252, 240, .45) 58px 61px, transparent 61px 100px),
+      repeating-linear-gradient(0deg, transparent 0 40px, rgba(255, 252, 240, .30) 40px 52px, transparent 52px 58px, rgba(255, 252, 240, .45) 58px 61px, transparent 61px 100px),
+      repeating-linear-gradient(90deg, transparent 0 12px, rgba(40, 60, 40, .16) 12px 30px, transparent 30px 100px),
+      repeating-linear-gradient(0deg, transparent 0 12px, rgba(40, 60, 40, .16) 12px 30px, transparent 30px 100px),
+      repeating-linear-gradient(45deg, rgba(255,255,255,.04) 0 1px, transparent 1px 3px),
+      linear-gradient(135deg, var(--cloth-light), var(--cloth) 45%, var(--cloth-dark));
+  }
+  #stampbook .board, #stampbook .cover { pointer-events: none; }
+  #stampbook .board.leftb { left: -9px; border-radius: 12px 4px 4px 12px; }
+  #stampbook .board.leftb.hidden { visibility: hidden; }
+  #stampbook .cover.hidden { visibility: hidden; }
+  #stampbook .board { position: absolute; top: -9px; left: var(--W); width: calc(var(--W) + 9px); height: calc(var(--H) + 18px); border-radius: 4px 12px 12px 4px; transform: translateZ(-4px); box-shadow: 0 2px 0 rgba(0,0,0,.15); }
+
+  #stampbook .page {
+    position: absolute; top: 0; width: var(--W); height: var(--H); background: var(--paper); overflow: hidden;
+    transform: translateZ(-1px);
+  }
+  #stampbook .page.left { left: 0; border-radius: 8px 0 0 8px; box-shadow: -1px 0 0 #EDE3CF, -2px 1px 0 #E2D6BE, -3px 2px 0 #D9CBB0; }
+  #stampbook .page.right { left: var(--W); border-radius: 0 8px 8px 0; box-shadow: 1px 0 0 #EDE3CF, 2px 1px 0 #E2D6BE, 3px 2px 0 #D9CBB0; }
+  #stampbook .page.hidden { visibility: hidden; }
+
+  #stampbook /* page content */
+  .pg { position: absolute; top: 0; width: var(--W); height: var(--H); padding: 34px 36px 30px; background: var(--paper);
+        background-image: radial-gradient(rgba(150, 130, 100, 0.16) 1px, transparent 1.4px); background-size: 22px 22px; }
+  #stampbook .pg.l::after, #stampbook .pg.r::after { content: ""; position: absolute; top: 0; bottom: 0; width: 46px; pointer-events: none; }
+  #stampbook .pg.l::after { right: 0; background: linear-gradient(90deg, transparent, rgba(90, 70, 40, 0.16)); }
+  #stampbook .pg.r::after { left: 0; background: linear-gradient(270deg, transparent, rgba(90, 70, 40, 0.16)); }
+  #stampbook .wk { font: 700 34px/1 "Dancing Script", cursive; margin: 0; }
+  #stampbook .range { font: 600 13px Quicksand, sans-serif; color: var(--muted); margin-top: 6px; letter-spacing: 0.02em; }
+  #stampbook .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 14px; margin-top: 26px; }
+  #stampbook .pg.r .grid { margin-top: 30px; }
+  #stampbook .slot { display: flex; flex-direction: column; align-items: center; gap: 8px; height: 178px; justify-content: center; }
+  #stampbook .day { font: 700 13px Quicksand, sans-serif; color: var(--muted); }
+  #stampbook .pno { position: absolute; bottom: 16px; font: 600 12px Quicksand, sans-serif; color: #B3A792; }
+  #stampbook .pg.l .pno { left: 36px; } #stampbook .pg.r .pno { right: 36px; }
+
+  #stampbook .stamp { --r: -8deg; width: 128px; height: 128px; border-radius: 50%; color: var(--k); border: 3px solid var(--k);
+           box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 6px var(--k); transform: rotate(var(--r));
+           display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; opacity: 0.88; }
+  #stampbook .stamp .top { font: 700 10.5px Quicksand, sans-serif; letter-spacing: 0.14em; }
+  #stampbook .stamp svg { width: 36px; height: 36px; display: block; }
+  #stampbook .stamp .dt { font: 700 16px Quicksand, sans-serif; }
+  #stampbook .stamp.part { border-style: dashed; box-shadow: none; opacity: 0.5; }
+  #stampbook .stamp.part svg { width: 28px; height: 28px; }
+  #stampbook .stamp.part .top { letter-spacing: 0.04em; font-size: 13px; }
+  #stampbook .stamp.blank { --k: #C9BCA6; border: 2px dotted var(--k); box-shadow: none; opacity: 1; }
+  #stampbook .stamp.blank .top { color: #B3A792; letter-spacing: 0.06em; }
+  #stampbook .stamp.today { --k: #E39A8B; border: 2px dashed var(--k); box-shadow: 0 0 0 6px rgba(227, 154, 139, 0.15); opacity: 1; }
+
+  #stampbook .plate { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 40px; }
+  #stampbook .plate .ring { width: 86px; height: 86px; border-radius: 50%; border: 2.5px solid #6E8A6B; box-shadow: inset 0 0 0 4px var(--paper), inset 0 0 0 5.5px #6E8A6B; display: flex; align-items: center; justify-content: center; }
+  #stampbook .plate .ring svg { width: 40px; height: 40px; }
+  #stampbook .plate .small { font: 600 14px Quicksand, sans-serif; color: var(--muted); letter-spacing: 0.04em; }
+  #stampbook .plate .name { font: 700 52px/1 "Dancing Script", cursive; color: #405A41; }
+  #stampbook .plate .rule { width: 160px; border-top: 1.5px solid #D9CCB2; }
+  #stampbook .legend { display: flex; flex-direction: column; gap: 16px; margin-top: 30px; }
+  #stampbook .legend .row { display: flex; align-items: center; gap: 16px; font: 500 15px Outfit, sans-serif; }
+  #stampbook .legend .stamp { width: 74px; height: 74px; }
+  #stampbook .legend .stamp svg { width: 22px; height: 22px; }
+  #stampbook .legend .stamp .top { font-size: 8px; }
+  #stampbook /* notes spread: lined paper, #stampbook entries in handwriting */
+  .pg.notes { background-image: repeating-linear-gradient(180deg, transparent 0 25px, rgba(140, 165, 200, .38) 25px 26px); background-size: 100% 26px; background-position: 0 8px; }
+  #stampbook .pg.notes.l::before { content: ""; position: absolute; top: 0; bottom: 0; left: 30px; border-left: 1.5px solid rgba(227, 154, 139, .55); }
+  #stampbook .nhead { height: 52px; display: flex; align-items: baseline; gap: 10px; }
+  #stampbook .nhead .wk { font-size: 30px; }
+  #stampbook .entries { display: flex; flex-direction: column; }
+  #stampbook .entry { position: relative; }
+  #stampbook .entry .dl { height: 26px; display: flex; align-items: flex-end; gap: 7px; padding-bottom: 3px; font: 700 12px Quicksand, sans-serif; color: var(--muted); letter-spacing: .04em; }
+  #stampbook .entry .dl i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-bottom: 1px; }
+  #stampbook .entry .ln { height: 26px; display: flex; align-items: flex-end; padding-bottom: 2px; gap: 7px; font: 500 18px/1 Caveat, cursive; color: #2F3E5C; white-space: nowrap; overflow: hidden; }
+  #stampbook .entry .ln b { font: 700 9px Quicksand, sans-serif; color: #A69B8B; letter-spacing: .04em; width: 60px; flex: none; text-align: right; padding-bottom: 3px; }
+  #stampbook .entry .ln.faint { color: #B5AC9D; }
+  #stampbook .entry .ln .tx { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #stampbook .entry .ln.long { cursor: pointer; }
+  #stampbook .entry .ln.long:hover .tx { text-decoration: underline dotted rgba(47, 62, 92, .45); text-underline-offset: 4px; }
+  #stampbook .fold { flex: none; width: 16px; height: 16px; margin-bottom: 1px; border: 1.5px solid #3A3530; border-radius: 3px 3px 3px 8px; background: #FBEFCB;
+          font: 700 10px/12px Quicksand, sans-serif; text-align: center; color: #3A3530; }
+  #stampbook .slip { position: absolute; left: 48px; right: 30px; z-index: 6; padding: 10px 14px 6px; background: #FFFDF6; border: 1.5px solid #3A3530; border-radius: 6px;
+          box-shadow: 0 3px 0 #3A3530, 0 10px 18px rgba(60, 40, 20, .18); transform: rotate(-1deg); transform-origin: 20% 0;
+          background-image: repeating-linear-gradient(180deg, transparent 0 25px, rgba(140, 165, 200, .38) 25px 26px); background-size: 100% 26px; background-position: 0 30px;
+          animation: unfold .22s cubic-bezier(.2,.8,.3,1); }
+  @keyframes unfold { from { transform: rotate(-1deg) scaleY(.2); opacity: 0; } to { transform: rotate(-1deg) scaleY(1); opacity: 1; } }
+  #stampbook .slip .sh { display: flex; justify-content: space-between; font: 700 10.5px Quicksand, sans-serif; color: #A69B8B; letter-spacing: .05em; height: 20px; }
+  #stampbook .slip .sh button { border: 0; background: none; font: 700 16px/1 Quicksand, sans-serif; color: #7A6F63; cursor: pointer; padding: 0 2px; }
+  #stampbook .slip .st { font: 500 18px/26px Caveat, cursive; color: #2F3E5C; padding-bottom: 4px; }
+  #stampbook .checkin { margin-top: 10px; border: 1.5px solid #3A3530; border-radius: 12px; background: #FFFBF0; padding: 8px 12px 6px; box-shadow: 0 2px 0 #3A3530; transform: rotate(-.6deg); }
+  #stampbook .checkin h4 { margin: 0 0 2px; font: 700 13px Quicksand, sans-serif; display: flex; justify-content: space-between; }
+  #stampbook .checkin h4 span { font-weight: 600; color: var(--muted); }
+  #stampbook .checkin .o { font: 500 18px/24px Caveat, cursive; color: #2F3E5C; display: flex; gap: 7px; align-items: center; }
+  #stampbook .checkin .box { width: 13px; height: 13px; border: 1.5px solid #3A3530; border-radius: 3px; display: inline-flex; align-items: center; justify-content: center; font: 700 11px Quicksand; flex: none; }
+  #stampbook .checkin .box.y { background: #9DCDA3; }
+  #stampbook .checkin .if { font: 500 16px/20px Caveat, cursive; color: #5E5048; margin-top: 2px; }
+  #stampbook .checkin.pending { border-style: dashed; box-shadow: none; transform: none; color: var(--muted); }
+  #stampbook .summary { height: 178px; border: 1.5px solid #E5DCCB; border-radius: 16px; background: rgba(255, 255, 255, 0.6); padding: 14px;
+             display: flex; flex-direction: column; gap: 6px; align-self: center; }
+  #stampbook .summary h3 { margin: 0; font: 700 14px Quicksand, sans-serif; }
+  #stampbook .summary .big { font: 700 22px Quicksand, sans-serif; }
+  #stampbook .summary .small { font-size: 12.5px; color: var(--muted); }
+  #stampbook .dots { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+  #stampbook .dots span { display: inline-flex; align-items: center; gap: 3px; font: 600 11px Outfit, sans-serif; color: var(--muted); }
+  #stampbook .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); display: inline-block; }
+
+  #stampbook .corner { position: absolute; bottom: 0; width: 70px; height: 70px; pointer-events: none; z-index: 3; }
+  #stampbook .corner::before { content: ""; position: absolute; bottom: 0; width: 26px; height: 26px; transition: width .2s, height .2s; }
+  #stampbook .corner.next { right: 0; } #stampbook .corner.prev { left: 0; }
+  #stampbook .corner.next::before { right: 0; background: linear-gradient(315deg, #EFE6D4 0 50%, #F6EEDD 50% 56%, #E8DCC4 100%); border-top-left-radius: 6px; box-shadow: -2px -2px 4px rgba(90,70,40,.15); }
+  #stampbook .corner.prev::before { left: 0; background: linear-gradient(45deg, #EFE6D4 0 50%, #F6EEDD 50% 56%, #E8DCC4 100%); border-top-right-radius: 6px; box-shadow: 2px -2px 4px rgba(90,70,40,.15); }
+  #stampbook .corner.hot::before { width: 40px; height: 40px; }
+  #stampbook .corner.off { display: none; }
+
+  #stampbook /* turning sheet */
+  .sheet, #stampbook .strip { position: absolute; top: 0; height: var(--H); transform-style: preserve-3d; transform-origin: 0 50%; }
+  #stampbook .sheet { left: var(--W); }
+  #stampbook .face { position: absolute; inset: 0; overflow: hidden; contain: strict; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  #stampbook .face.back { transform: rotateY(180deg); }
+  #stampbook /* fast riffle pages: drop the costly paper dots, #stampbook inner rings and gutter shading; nobody sees them at that speed */
+  .lite .pg { background-image: none; } #stampbook .lite .pg::after { display: none; } #stampbook .lite .stamp { box-shadow: none; } #stampbook .lite .shade { display: none; }
+  #stampbook .shade { position: absolute; inset: 0; pointer-events: none; }
+
+  #stampbook /* cover */
+  .cover { position: absolute; top: -9px; left: var(--W); width: calc(var(--W) + 9px); height: calc(var(--H) + 18px); transform-style: preserve-3d; transform-origin: 0 50%; }
+  #stampbook .cover-face { position: absolute; inset: 0; border-radius: 4px 12px 12px 4px; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+  #stampbook .cover-face.front { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #3F5640; }
+  #stampbook .cover-face.front::before { content: ""; position: absolute; inset: 22px; border: 2px solid rgba(40, 60, 40, 0.35); border-radius: 10px; box-shadow: 0 1px 0 rgba(255,255,255,.18), inset 0 1px 0 rgba(255,255,255,.18); }
+  #stampbook .cover-face.front::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40px; background: linear-gradient(90deg, rgba(20,30,20,.50), rgba(20,30,20,.22) 30%, rgba(255,255,255,.10) 62%, transparent 80%); }
+  #stampbook /* a cream paper label pasted on, #stampbook slightly crooked; the title sits on clean paper so the plaid never fights it */
+  .clabel { position: relative; z-index: 1; width: 300px; padding: 26px 16px 22px; background: #FBF5E6; border-radius: 6px; text-align: center;
+            box-shadow: 0 1px 3px rgba(0,0,0,.25), inset 0 0 0 1px #E8DCC4, inset 0 0 0 8px #FBF5E6, inset 0 0 0 9.5px #D9CBB0;
+            display: flex; flex-direction: column; align-items: center; gap: 14px; transform: rotate(-1.2deg); }
+  #stampbook .ctitle { font: 700 52px/1 "Dancing Script", cursive; color: #3A3530; white-space: nowrap; }
+  #stampbook .cemblem { width: 84px; height: 84px; border-radius: 50%; border: 2.5px solid #6E8A6B; box-shadow: inset 0 0 0 4px transparent, inset 0 0 0 5.5px #6E8A6B;
+             display: flex; align-items: center; justify-content: center; }
+  #stampbook .cemblem svg { width: 40px; height: 40px; }
+  #stampbook .cname { font: 700 15px Quicksand, sans-serif; letter-spacing: 0.18em; color: #7A6F63; }
+  #stampbook .wear { position: absolute; inset: 0; pointer-events: none; z-index: 2;
+          background:
+            radial-gradient(circle at 100% 0%, rgba(240, 232, 210, .55), rgba(240,232,210,.18) 42px, transparent 82px),
+            radial-gradient(circle at 100% 100%, rgba(240, 232, 210, .6), rgba(240,232,210,.2) 46px, transparent 90px),
+            radial-gradient(ellipse at 0% 50%, rgba(240, 232, 210, .16), transparent 30%),
+            radial-gradient(circle at 70% 82%, rgba(255,255,255,.06), transparent 40%); }
+  #stampbook .cover-face.back { transform: rotateY(180deg); border-radius: 12px 4px 4px 12px; background: repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0,0,0,.06) 0 1px, transparent 1px 3px), linear-gradient(225deg, var(--cloth-light), var(--cloth) 45%, var(--cloth-dark)); }
+#stampbook .coverpage { position: absolute; top: 9px; left: 9px; width: var(--W); height: var(--H); overflow: hidden; border-radius: 8px 0 0 8px; background: var(--paper);
+    box-shadow: -1px 0 0 #EDE3CF, -2px 1px 0 #E2D6BE, -3px 2px 0 #D9CBB0; }
+
+  #stampbook /* tabs and ribbon */
+  .tabs { position: absolute; inset: 0; pointer-events: none; transform: translateZ(-2px); transition: opacity .4s; }
+  #stampbook .tab { position: absolute; left: calc(100% + 9px); pointer-events: auto; width: 46px; height: 30px; padding: 0 0 0 8px; line-height: 30px; border: 0; border-radius: 0 10px 10px 0; font: 700 13px Quicksand, sans-serif; color: #3A3530; cursor: pointer; text-align: left;
+         background: var(--tc); box-shadow: 2px 2px 0 rgba(0,0,0,.12); transition: width .2s; }
+  #stampbook /* a month you've already turned past sticks out of the left edge */
+  .tab.l { left: auto; right: calc(100% + 9px); border-radius: 10px 0 0 10px; text-align: right; padding: 0 8px 0 0; box-shadow: -2px 2px 0 rgba(0,0,0,.12); }
+  #stampbook .fade .tab { pointer-events: none; }
+  #stampbook .tab.flying { visibility: hidden; }
+  #stampbook /* a tab riding on the outer edge of a turning page */
+  .tabfly { position: absolute; width: 46px; height: 30px; transform-style: preserve-3d; pointer-events: none; }
+  #stampbook .tabfly > div { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: var(--tc);
+                  font: 700 13px/30px Quicksand, sans-serif; color: #3A3530; box-shadow: 2px 2px 0 rgba(0,0,0,.12); }
+  #stampbook .tabfly .tf { border-radius: 0 10px 10px 0; padding-left: 8px; text-align: left; }
+  #stampbook .tabfly .tb { border-radius: 10px 0 0 10px; padding-right: 8px; text-align: right; transform: rotateY(180deg); }
+  #stampbook .tab:hover { width: 54px; } #stampbook .tab.on { width: 60px; }
+  #stampbook .tab:focus-visible, #stampbook .ctrl:focus-visible { outline: 3px solid #E39A8B; outline-offset: 2px; }
+  #stampbook .ribbon { position: absolute; left: calc(var(--W) - 7px); top: -14px; width: 14px; height: calc(var(--H) + 60px); background: linear-gradient(90deg, #B65A47, #D27560 50%, #B65A47);
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 94%, 0 100%); transform: translateZ(1px); pointer-events: none; transition: opacity .4s; }
+
+  #stampbook .sb-ui { position: fixed; left: 0; right: 0; bottom: 22px; display: flex; justify-content: center; gap: 12px; align-items: center; transition: opacity .4s; }
+  #stampbook .sb-hint { font: 600 13px Quicksand, sans-serif; color: #7A6F63; }
+  #stampbook .ctrl { font: 700 13px Quicksand, sans-serif; padding: 8px 14px; border: 1.5px solid #3A3530; border-radius: 999px; background: #FFFDF8; box-shadow: 0 2px 0 #3A3530; cursor: pointer; color: #3A3530; }
+  #stampbook .ctrl.mini { position: fixed; top: 18px; right: 20px; }
+  #stampbook .fade { opacity: 0; pointer-events: none; }
+  #stampbook .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+#stampbook .lgnote { margin: 22px 0 0; font: 500 18px/1.2 Caveat, cursive; color: #2F3E5C; }
+#stampbook .ctrl { position: relative; top: 0; }
+#stampbook .ctrl:hover { top: -1px; box-shadow: 0 3px 0 #3A3530; }
+/* the app's own .book, .sheet and .stamp rules must not reach the book's parts */
+#stampbook .book { display: block; align-items: initial; gap: 0; padding: 0; background: none; }
+#stampbook .sheet { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; }
+#stampbook .sheet:empty { display: block; }
+#stampbook .stamp::before { content: none; }
+#stampbook .stamp { position: static; flex: initial; background: none; }
+#stampbook h3, #stampbook h4 { color: var(--ink); text-transform: none; letter-spacing: 0; }
