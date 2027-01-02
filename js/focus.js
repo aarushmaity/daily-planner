@@ -7,6 +7,9 @@
 // is focusscreen.js; this file draws the main card into it and owns the session.
 import { createFocusScreen, ringSvg, RING_CIRC } from './focusscreen.js';
 import { dot, subjectOf } from './subjects.js';
+// a session's start as ms, rounded UP: the server keeps microseconds, so a finish clamped to the start
+// must land at or after it (the table checks ended_at >= started_at)
+const startMs = (x) => Math.ceil(Date.parse(x.startedAt)) + 1;
 import { plannerDay, plannerDate, noteTakenOff } from './day.js';
 
 const MODES = { '25/5': [25, 5], '50/10': [50, 10], flex: null };
@@ -353,8 +356,8 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
         root.querySelector('#ffinish').onsubmit = async (e) => {
             e.preventDefault();
             // clamp so a slightly-behind device clock can't end a session before the server says it started
-            const ended = Math.max(Date.parse(s.finishedAt), Date.parse(s.startedAt));
-            const elapsed = (ended - Date.parse(s.startedAt)) / 1000;
+            const ended = Math.max(Date.parse(s.finishedAt), startMs(s));
+            const elapsed = (ended - startMs(s)) / 1000;
             // your correction wins; it can't exceed the time between start and finish
             const worked = Math.min(elapsed, Math.max(0, (parseFloat(root.querySelector('#f-mins').value) || 0) * 60));
             const doneVal = root.querySelector('#f-done').value;
@@ -433,7 +436,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     async function endNow() {
         if (s.running) pause();
         clearTimeout(pauseTimer);
-        const startedMs = Date.parse(s.startedAt), endMs = Math.max(Date.now(), startedMs), worked = s.workSeconds || 0;
+        const startedMs = startMs(s), endMs = Math.max(Date.now(), startedMs), worked = s.workSeconds || 0;
         const { error } = await sb.from('focus_sessions').update({
             ended_at: new Date(endMs).toISOString(),
             paused_seconds: Math.max(0, Math.round((endMs - startedMs) / 1000 - worked)),
@@ -500,7 +503,7 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     }
 
     async function closeStale(open) {
-        const startedMs = Date.parse(s.startedAt);
+        const startedMs = startMs(s);
         // work up to the last moment the page saw it (a timer left running stopped counting then)
         const lastMs = Math.max(startedMs, s.lastSeen || s.pausedAt || startedMs);
         let worked = s.workSeconds || 0;
