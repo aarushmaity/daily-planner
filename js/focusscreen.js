@@ -519,14 +519,7 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
         busy = true;
         const page = document.getElementById('page');
         if (!reduced()) {
-            if (!fx.hidden) {
-                $$('#fm-fx .stg').forEach((e) => { e.style.transition = 'opacity .18s ease'; e.style.opacity = 0; });
-                $('#fm-orbs').style.transition = 'opacity .3s'; $('#fm-orbs').style.opacity = 0;
-                const ring = $('#fm-ringslot .ring');
-                await wait(120);
-                if (ring) await tween(320, (u) => { ring.style.transform = `scale(${lerp(1, 0.05, u)})`; ring.style.opacity = 1 - clamp((u - 0.6) / 0.4); }, eIO);
-                $('#fm-main').style.transition = 'opacity .2s'; $('#fm-main').style.opacity = 0;
-            } else if (!check.hidden) { check.style.transition = 'opacity .18s'; check.style.opacity = 0; await wait(150); }
+            // no fading out: the whole screen, as it is, is wiped away to reveal Today (the opening wipe in reverse)
             page?.classList.remove('fm-away');
             if (page) page.inert = false;
             edge.style.display = 'block'; edge.style.opacity = 1;
@@ -541,19 +534,27 @@ export function createFocusScreen({ esc, loadToday, getCutoff, addTask, onExit, 
     }
 
     // the day-complete animation slid the screen away; put it back (Get ahead)
-    function resetSlide() {
-        for (const e of [$('#fm-fx'), $('#fm-orbs')]) { e.style.transform = ''; e.style.opacity = ''; }
+    function resetSlide(dur = 0) {
+        const fxEl = $('#fm-fx'), orbs = $('#fm-orbs');
+        if (dur) {   // slide back in from where the day-complete animation left it (off to the left), in step with the sky
+            const from = fxEl.style.transform || 'translateX(-115%)';
+            fxEl.style.opacity = ''; orbs.style.opacity = '';
+            fxEl.style.transform = ''; orbs.style.transform = '';
+            fxEl.animate([{ transform: from }, { transform: 'none' }], { duration: dur, easing: 'cubic-bezier(.65,0,.35,1)' });
+            orbs.animate([{ transform: 'translateX(120px)' }, { transform: 'none' }], { duration: dur, easing: 'cubic-bezier(.65,0,.35,1)' });
+            return;
+        }
+        for (const e of [fxEl, orbs]) { e.style.transform = ''; e.style.opacity = ''; }
     }
     function setBonus(on) { bonus = on; root.classList.toggle('bonus', on); if (task) setColours(task.subj); }
     // after Get ahead: the screen comes back in gold with the upcoming list
-    async function showBonus() {
-        resetSlide(); setBonus(true);
-        await refreshSide(null);
+    async function showBonus(dur = 0) {
+        setBonus(true);
         fx.hidden = false;
-        const order = [$('.fm-bar'), $('#fm-main'), ...$$('#fm-main .stg'), $('#fm-tlist'), ...$$('#fm-rows .lr'), $('#fm-addform'), $('#fm-next')];
-        $('#fm-main').classList.add('stg');
-        order.forEach((e) => e.classList.remove('in'));
-        order.forEach((e, i) => setTimeout(() => e.classList.add('in'), reduced() ? 0 : 200 + i * 70));
+        // the screen comes back whole and in gold, sliding in with the sky leaving (no fade-in)
+        resetSlide(dur);
+        await refreshSide(null);
+        [$('.fm-bar'), $('#fm-main'), ...$$('#fm-main .stg'), $('#fm-tlist'), ...$$('#fm-rows .lr'), $('#fm-addform'), $('#fm-next')].forEach((e) => e?.classList.add('in'));
     }
     // leave at once, under the Finish scene (no wipe: the scene already covers everything)
     function hideNow() {

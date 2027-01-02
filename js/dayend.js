@@ -838,9 +838,11 @@ export function createDayEnd({ sb, esc, onGetAhead, onRest }) {
         if (mode !== 'complete') return;
         mode = 'leaving';
         A.stop();   // stop driving the focus screen's slide, so focus can put it back
-        root.style.transition = 'opacity .5s ease'; root.style.opacity = 0;
-        onGetAhead?.();
-        setTimeout(unmount, 520);
+        // the opening slide in reverse: the sky moves off to the right as the focus screen comes back in from the left
+        const dur = reduced() ? 0 : 900;
+        root.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(100%)' }], { duration: dur, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards' });
+        onGetAhead?.(dur);
+        setTimeout(unmount, dur + 30);
     }
 
     // after bonus tasks (or Finish during them): a short gold glow, then straight into the Finish scene

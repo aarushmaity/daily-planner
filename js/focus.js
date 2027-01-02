@@ -422,8 +422,8 @@ export function createFocus({ sb, esc, toast, showError, onChange, getPauseCheck
     }
 
     // Get ahead (from the day-complete animation): focus again, in gold, with upcoming tasks by score
-    async function getAhead() {
-        await screen.showBonus();
+    async function getAhead(dur) {
+        await screen.showBonus(dur);
         const t = screen.nextTask(null);
         if (t) renderNext(t); else finishDay();
     }

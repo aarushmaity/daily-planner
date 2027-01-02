@@ -67,16 +67,24 @@ function shelfHtml(current) {
             return `<div class="sbk" tabindex="0" role="button" aria-label="Open the ${b.year} stamp book" data-year="${b.year}" style="width:${width}px;--D:150px;--c1:${b.cloth[0]};--c2:${b.cloth[1]};--c3:${b.cloth[2]};--k:${b.emb}">
               ${now ? '<div class="ribbon"></div>' : ''}<div class="spinelabel"><div class="ring">${icon(b.emblem, b.emb)}</div><span class="vt">Stamp Book</span></div>
               <div class="year">${b.year}</div>${done ? '<div class="wear"></div>' : ''}
-              <div class="face3 scover"><div class="clabel"><span class="t">Stamp Book</span><div class="ring">${icon(b.emblem, b.emb)}</div><span class="n">AARUSH · ${b.year}</span></div>${done ? '<div class="wear"></div>' : ''}</div>
+              <div class="face3 scover">${realCover(b, done ? 1 : Math.min(1, weeks / 52))}</div>
               <div class="face3 top"></div><div class="tip">${info}</div></div>`; }).join('')}${BOOKEND}</div></div>
         <div class="srow2"><div class="clip">${INSIDE}</div><div class="empty">room for future years</div></div>
         <div class="feet"><span></span><span></span></div></div>
       <div class="sh-hint">Hover a book to see its year; click to take it off the shelf.</div></div></div>`;
 }
+// the shelf book's cover is a scaled copy of the real book's cover, so when the one you picked comes close and the
+// real book takes over, nothing about it changes
+function realCover(b, wear) {
+    const [cl, c, cd] = b.cloth;
+    return `<div class="sb-realcover" style="--cloth:${c};--cloth-dark:${cd};--cloth-light:${cl}"><div class="cover-face front" style="color:${b.ink}"><div class="clabel"><div class="ctitle">Stamp Book</div>
+      <div class="cemblem" style="border-color:${b.emb};box-shadow:inset 0 0 0 4px transparent, inset 0 0 0 5.5px ${b.emb}">${b.emblem}</div><div class="cname">AARUSH · ${b.year}</div></div>
+      <div class="wear" style="opacity:${wear.toFixed(2)}"></div></div></div>`;
+}
 const T3 = (x, y, z, ry, rx) => `translate(${x}px, ${y}px) translateZ(${z}px) rotateY(${ry}deg) rotateX(${rx}deg)`;
 
 export function createStampBook({ sb, esc, showError, dayModes, goals }) {
-    let root = null, ctl = null, book = null;
+    let root = null, ctl = null, book = null, closing = false;
 
     async function loadWeeks(bk) {
         const today = plannerDay();
@@ -136,9 +144,7 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
 
     function markup(bk) {
         const [cl, c, cd] = bk.cloth;
-        return `<div class="sb-top"><button type="button" class="ctrl" id="sb-shelf">← Back to shelf</button>
-            <span class="sp"></span><button type="button" class="ctrl" id="sb-close">Back to Today</button></div>
-          <div class="sb-stage" id="sb-stage" style="--cloth:${c};--cloth-dark:${cd};--cloth-light:${cl}">
+return `<div class="sb-stage" id="sb-stage" style="--cloth:${c};--cloth-dark:${cd};--cloth-light:${cl}">
             <div class="shadow" id="sb-shadow"></div>
             <div class="lift" id="sb-lift"><div class="book" id="sb-book">
               <div class="board leftb hidden" id="sb-leftBoard"></div><div class="board" id="sb-rightBoard"></div>
@@ -156,54 +162,144 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
 
     // everything behind the book is inert while it's open, so Tab stays inside
     const setInert = (on) => { for (const el of document.body.children) if (el !== root && el.tagName !== 'SCRIPT') el.inert = on; };
+    // ---------- the shelf, and the moves between Today, the shelf and the book (no fades anywhere) ----------
+    // Today → shelf: the scene grows out of Today's stamp book card. Shelf → book: the book tips out of its slot and
+    // turns its cover to you (the approved shelf motion), keeps coming toward you until the cover fills the view,
+    // and that same cover is the book that then falls onto the table and opens. Back to shelf is all of it in reverse.
+    // Back to Today: the scene shrinks back into the card.
+    const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let heldEl = null, heldPose = null, busy = false;
+    function cardRect() { const c = document.getElementById('t-book'); return c && c.offsetParent ? c.getBoundingClientRect() : null; }
+    const insetOf = (r) => `inset(${r.top}px ${innerWidth - r.right}px ${innerHeight - r.bottom}px ${r.left}px round 18px)`;
+    function grow(reverse) {
+        const r = cardRect();
+        if (!r || reduced()) return Promise.resolve();
+        const full = 'inset(0px 0px 0px 0px round 0px)';
+        const k = Math.max(0.2, r.width / innerWidth), dx = r.left + r.width / 2 - innerWidth / 2, dy = r.top + r.height / 2 - innerHeight / 2;
+        const shrunk = `translate(${dx}px, ${dy}px) scale(${k})`;
+        const opt = { duration: reverse ? 560 : 640, easing: reverse ? 'cubic-bezier(.5,0,.75,.2)' : 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' };
+        const frames = reverse ? [[full, 'none'], [insetOf(r), shrunk]] : [[insetOf(r), shrunk], [full, 'none']];
+        const inner = root.querySelector('.sb-scene');
+        const a = root.animate(frames.map(([c]) => ({ clipPath: c })), opt);
+        inner?.animate(frames.map(([, t]) => ({ transform: t })), opt);
+        return a.finished.catch(() => {});
+    }
     function frame() {
         if (root) return;
         root = document.createElement('div');
-        root.id = 'stampbook'; root.className = 'in';
+        root.id = 'stampbook';
         root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Stamp books');
+        root.innerHTML = `<div class="sb-top"><button type="button" class="ctrl" id="sb-shelf" hidden>← Back to shelf</button><span class="sp"></span><button type="button" class="ctrl" id="sb-close">Back to Today</button></div>
+            <div class="sb-scene"><div class="sb-shelfwrap"></div><div class="sb-bookwrap" hidden></div></div>`;
         document.body.appendChild(root);
         document.documentElement.classList.add('ov-book');
         setInert(true);
-    }
-    // the shelf comes first; a book taken off it lands on the table and opens
-    function shelf() {
-        frame(); stopBook();
-        root.innerHTML = `<div class="sb-top"><span class="sp"></span><button type="button" class="ctrl" id="sb-close">Back to Today</button></div>${shelfHtml(bookFor())}`;
-        ctl = new AbortController();
-        const sig = ctl.signal;
         root.querySelector('#sb-close').onclick = () => close();
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }, { signal: sig, capture: true });
-        let busy = false;
-        const pick = async (el) => {
-            if (busy) return; busy = true;
-            const year = +el.dataset.year, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-            const load = loadWeeks(BOOKS.find((b) => b.year === year)).catch((e) => e);
-            if (!reduce) {
-                const r = el.getBoundingClientRect(), c = root.querySelector('.case').getBoundingClientRect();
-                const dx = c.left + c.width / 2 - (r.left + r.width / 2) - 50, dy = c.top + c.height * 0.5 - (r.top + r.height / 2);
-                el.classList.add('out');
-                const a = el.animate([{ transform: T3(0, -10, 0, 0, 0) }, { transform: T3(0, -16, 10, 0, -22), offset: 0.3 },
-                    { transform: T3(dx * 0.5, dy * 0.35, 200, -30, -10), offset: 0.62 }, { transform: T3(dx, dy, 380, -62, 4) }, { transform: T3(dx, dy + 40, 900, -80, 10) }],
-                    { duration: 1150, easing: 'cubic-bezier(.45,0,.35,1)', fill: 'forwards' });
-                setTimeout(() => root?.querySelector('.sb-shelf')?.classList.add('gone'), 800);
-                await a.finished.catch(() => {});
-            }
-            const weeks = await load;
-            if (!root) return;
-            if (weeks instanceof Error) { showError(weeks); shelf(); return; }
-            openBook(year, weeks);
-        };
-        root.querySelectorAll('.sbk').forEach((el) => {
+        root.querySelector('#sb-shelf').onclick = (e) => { e.stopPropagation(); backToShelf(); };
+        root.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape' || root.querySelector('.slip')) return;
+            e.preventDefault(); e.stopPropagation(); close();
+        }, true);
+    }
+    const coverOf = (el) => el.querySelector('.face3.scover');
+    // the pose where the shelf's book is as big as the real book at the start of its fall, centred, square to you
+    function closePose(el) {
+        // the real book's cover at the start of its fall: z 1350 in a 2200 perspective, times the stage's fit
+        const fit = Math.min(1, (innerWidth - 140) / (2 * 420 + 80), (innerHeight - 110) / (540 + 40));
+        // (measured against the real cover in the first frame of the fall: about 3.5% bigger than the plain maths, 11 px right)
+        const want = 540 * (2200 / (2200 - 1350)) * fit * 1.035, C = { x: innerWidth / 2 + 11 * fit, y: innerHeight / 2 };
+        const keep = el.style.transform, keepT = el.style.transition;
+        el.style.transition = 'none';   // the hover lift's transition would hide each trial pose from the measurement
+        const at = (x, y, z) => { el.style.transform = T3(x, y, z, -90, 0); const r = coverOf(el).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; };
+        // find the depth that gives that height, then the shift that centres it (measured, since 3D doesn't add up simply)
+        let lo = 0, hi = 1590, z = 1300;
+        for (let i = 0; i < 18; i++) { z = (lo + hi) / 2; if (at(0, 0, z).h < want) lo = z; else hi = z; }
+        let dx = 0, dy = 0;
+        for (let i = 0; i < 3; i++) {
+            const p0 = at(dx, dy, z), p1 = at(dx + 20, dy + 20, z);
+            const kx = (p1.x - p0.x) / 20 || 1, ky = (p1.y - p0.y) / 20 || 1;
+            dx += (C.x - p0.x) / kx; dy += (C.y - p0.y) / ky;
+        }
+        el.style.transform = keep; void el.offsetWidth; el.style.transition = keepT;
+        return T3(dx, dy, z, -90, 0);
+    }
+    // the held book moves to its own layer over the shelf (same place, same perspective), so the shelf can move away
+    // under it while it comes toward you
+    function lift(el) {
+        const row = el.parentElement, r = row.getBoundingClientRect(), x = el.offsetLeft, y = el.offsetTop;
+        const lay = document.createElement('div');
+        lay.className = 'sbks sb-held';
+        Object.assign(lay.style, { position: 'fixed', left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, bottom: 'auto', zIndex: 3 });
+        root.querySelector('.sb-shelf').appendChild(lay);
+        const slot = document.createElement('div');
+        slot.className = 'sb-slot'; slot.style.width = `${el.offsetWidth}px`; slot.style.flex = 'none';
+        row.insertBefore(slot, el);
+        Object.assign(el.style, { position: 'absolute', left: `${x}px`, top: `${y}px` });
+        lay.appendChild(el);
+        return { lay, slot };
+    }
+    function reseat(el) {
+        const slot = root.querySelector('.sb-slot');
+        if (slot) { slot.replaceWith(el); }
+        el.style.position = el.style.left = el.style.top = '';
+        root.querySelector('.sb-held')?.remove();
+    }
+    function pullFrames(el) {   // the approved "take it off the shelf" path
+        const r = el.getBoundingClientRect(), c = root.querySelector('.case').getBoundingClientRect();
+        const dx = c.left + c.width / 2 - (r.left + r.width / 2) - 50, dy = c.top + c.height * 0.5 - (r.top + r.height / 2);
+        return [{ transform: T3(0, -10, 0, 0, 0) }, { transform: T3(0, -16, 10, 0, -22), offset: 0.3 },
+            { transform: T3(dx * 0.5, dy * 0.35, 200, -30, -10), offset: 0.62 }, { transform: T3(dx, dy, 380, -62, 4) }];
+    }
+    function drawShelf() {
+        const wrap = root.querySelector('.sb-shelfwrap');
+        wrap.innerHTML = shelfHtml(bookFor());
+        wrap.querySelectorAll('.sbk').forEach((el) => {
             el.onclick = () => pick(el);
             el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(el); } };
         });
+    }
+    function showShelf() {
+        root.querySelector('.sb-shelfwrap').hidden = false;
+        root.querySelector('.sb-bookwrap').hidden = true;
+        root.querySelector('#sb-shelf').hidden = true;
+        root.setAttribute('aria-label', 'Stamp books');
+    }
+    async function shelf() {
+        frame(); stopBook();
+        drawShelf(); showShelf();
         (root.querySelector(`.sbk[data-year="${bookFor().year}"]`) || root.querySelector('#sb-close')).focus({ preventScroll: true });
+        await grow(false);
+    }
+    async function pick(el) {
+        if (busy) return; busy = true;
+        const year = +el.dataset.year;
+        const load = loadWeeks(BOOKS.find((b) => b.year === year)).catch((e) => e);
+        heldEl = el; heldPose = null;
+        if (!reduced()) {
+            const frames = pullFrames(el);
+            el.classList.add('out');
+            await el.animate(frames, { duration: 900, easing: 'cubic-bezier(.45,0,.35,1)', fill: 'forwards' }).finished.catch(() => {});
+            el.getAnimations().forEach((a) => { a.commitStyles?.(); a.cancel(); });
+            lift(el);
+            const close = closePose(el);
+            heldPose = { frames, close };
+            // it keeps coming toward you while the shelf drops away below: the camera follows the book up
+            const opt = { duration: 720, easing: 'cubic-bezier(.5,0,.75,.45)', fill: 'forwards' };
+            root.querySelector('.sh-stage').animate([{ transform: 'translateY(0)' }, { transform: `translateY(${innerHeight * 1.15}px)` }], opt);
+            await el.animate([{ transform: frames.at(-1).transform }, { transform: close }], opt).finished.catch(() => {});
+        }
+        const weeks = await load;
+        busy = false;
+        if (!root) return;
+        if (weeks instanceof Error) { showError(weeks); putBack(); return; }
+        openBook(year, weeks);
     }
     async function open(year) {
         if (!year) return shelf();
         let weeks;
         try { weeks = await loadWeeks(BOOKS.find((b) => b.year === year) || bookFor()); } catch (e) { showError(e); return; }
-        frame(); openBook(year, weeks);
+        frame(); drawShelf(); openBook(year, weeks);
+        await grow(false);
     }
     function stopBook() { ctl?.run?.stop(); ctl?.abort(); ctl = null; }
     function openBook(year, weeks) {
@@ -211,19 +307,60 @@ export function createStampBook({ sb, esc, showError, dayModes, goals }) {
         stopBook();
         book = bk;
         root.setAttribute('aria-label', `Stamp book ${bk.year}`);
-        root.innerHTML = markup(bk);
+        const wrap = root.querySelector('.sb-bookwrap');
+        wrap.innerHTML = markup(bk);
+        // the swap happens while the shelf's book fills the view, so the book you see landing is the one you picked
+        wrap.hidden = false;
+        root.querySelector('.sb-shelfwrap').hidden = true;
+        root.querySelector('#sb-shelf').hidden = false;
         ctl = new AbortController();
-        root.querySelector('#sb-close').onclick = () => close();
-        root.querySelector('#sb-shelf').onclick = (e) => { e.stopPropagation(); shelf(); };
         const wear = bk.year < plannerDate().getFullYear() || mondayOf(plannerDay()) > `${bk.year}-12-24` ? 1 : Math.min(1, weeks.length / 52);
-        ctl.run = runBook(root, weeks, { ...bk, wear, onClose: () => close() }, ctl.signal, esc);
-        root.querySelector('#sb-close').focus({ preventScroll: true });
+        ctl.run = runBook(wrap, weeks, { ...bk, wear, solid: true, onClose: () => close() }, ctl.signal, esc);
+        root.querySelector('#sb-shelf').focus({ preventScroll: true });
     }
-    function close(quiet) {
-        if (!root) return;
+    async function putBack() {
+        const el = heldEl;
+        showShelf();
+        if (!el || !el.isConnected) { heldEl = null; return; }
+        if (heldPose && !reduced()) {
+            const { frames, close } = heldPose;
+            el.getAnimations().forEach((a) => a.cancel());
+            el.classList.add('out');
+            const opt = { duration: 720, easing: 'cubic-bezier(.25,.55,.5,1)', fill: 'forwards' };
+            const stg = root.querySelector('.sh-stage');
+            stg.getAnimations().forEach((a) => a.cancel());
+            stg.animate([{ transform: `translateY(${innerHeight * 1.15}px)` }, { transform: 'translateY(0)' }], opt);
+            await el.animate([{ transform: close }, { transform: frames.at(-1).transform }], opt).finished.catch(() => {});
+            el.getAnimations().forEach((a) => { a.commitStyles?.(); a.cancel(); });
+            stg.getAnimations().forEach((a) => a.cancel());
+            reseat(el);
+            const back = el.animate([...frames].reverse().map((f) => ({ transform: f.transform })), { duration: 900, easing: 'cubic-bezier(.45,0,.35,1)', fill: 'forwards' });
+            await back.finished.catch(() => {});
+            back.commitStyles?.(); back.cancel();
+        }
+        reseat(el);
+        el.classList.remove('out');
+        el.getAnimations().forEach((a) => a.cancel());
+        requestAnimationFrame(() => { el.style.transition = 'transform .22s ease-out'; el.style.transform = ''; setTimeout(() => { el.style.transition = ''; }, 260); });
+        heldEl = null;
+        el.focus({ preventScroll: true });
+    }
+    async function backToShelf() {
+        if (busy) return; busy = true;
+        if (!heldEl) { drawShelf(); heldEl = null; heldPose = null; }
+        await ctl?.run?.closeUp?.();
+        stopBook();
+        root.querySelector('.sb-bookwrap').innerHTML = '';
+        await putBack();
+        busy = false;
+    }
+    async function close(quiet) {
+        if (!root || closing) return;
+        closing = true;
+        if (!quiet) await grow(true);
         stopBook();
         setInert(false);
-        root.remove(); root = null;
+        root.remove(); root = null; closing = false; heldEl = null; busy = false;
         document.documentElement.classList.remove('ov-book');
         if (!quiet) document.getElementById('t-book')?.focus?.({ preventScroll: true });
     }
@@ -508,9 +645,12 @@ function runBook(root, weeks, opts, signal, esc) {
       const bz = bump > 0 && bump < 1 ? Math.max(0, Math.sin(Math.PI * Math.min(1, bump * 1.6))) * 55 * (1 - bump) : 0;
       const z = 1350 * (1 - g) + bz;
       const squash = bump > 0 && bump < 0.22 ? 1 - 0.035 * Math.sin(Math.PI * bump / 0.22) : 1;
-      const y = -90 * (1 - g), rx = 24 * (1 - g), rz = -19 * (1 - g), ry = -14 * (1 - g);
+      // from the shelf the book starts square to you and centred (where the shelf's copy left it), tilts as it
+      // falls and lands flat; straight from Today it starts tilted, high up
+      const tilt = opts.solid ? Math.sin(Math.PI * g) * 0.8 : 1 - g;
+      const y = opts.solid ? 0 : -90 * (1 - g), rx = 24 * tilt, rz = -19 * tilt, ry = -14 * tilt;
       const shift = -W / 2 * (1 - easeIO(open));
-      lift.style.opacity = Math.min(1, fall * 5).toFixed(2);
+      lift.style.opacity = opts.solid ? '1' : Math.min(1, fall * 5).toFixed(2);   // from the shelf the book is already in view
       lift.style.transform = `translateX(${shift}px) translateY(${y}px) translateZ(${z}px) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${rz}deg) scale(${(2 - squash).toFixed(4)}, ${squash.toFixed(4)})`;
       const k = bump > 0 && bump < 1 ? Math.pow(1 - bump, 2) : 0;
       const shY = 11 * k * Math.sin(bump * 55), shX = 5 * k * Math.sin(bump * 37 + 1);
@@ -664,6 +804,23 @@ function runBook(root, weeks, opts, signal, esc) {
     }
     addEventListener('resize', fit, { signal }); fit();
     intro();
-    return { stop: () => { run++; } };
+    // the way back to the shelf: riffle to the bookplate, close the cover, and lift the book up toward you until it
+    // fills the view (the reverse of the landing), where the shelf's copy of the book takes over
+    async function closeUp() {
+      const me = ++run; opened = false; skip = false; busy = true;
+      root.querySelector('.slip')?.remove();
+      ['tabs', 'ribbon', 'ui'].forEach(id => $(id).classList.add('fade'));
+      const stop = () => me !== run;
+      if (!reduce && cur !== 0) await riffle(0, stop);
+      if (stop()) return;
+      landOn(0); setOpenState(false);
+      if (!reduce) {
+        await animate(820, t => poseIntro(1, 1, 1 - t), stop);
+        if (stop()) return;
+        await animate(560, t => poseIntro(1 - t, 0, 0), stop);
+      }
+      poseIntro(0, 0, 0);
+    }
+    return { stop: () => { run++; }, closeUp };
 
 }

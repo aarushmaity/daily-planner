@@ -122,7 +122,7 @@
   const discord = createDiscordStatus();
   discord.mountCard(document.getElementById('fm-dbtn'), document.getElementById('fm-dcard'));
   // the end of the day: day-complete animation, Finish for the day, Get ahead (doc N)
-  const dayEnd = createDayEnd({ sb, esc, onGetAhead: () => focus.getAhead(), onRest: () => focus.rest() });
+  const dayEnd = createDayEnd({ sb, esc, onGetAhead: (dur) => focus.getAhead(dur), onRest: () => focus.rest() });
   if (/[?&]dayend\b/.test(location.search)) window.__dayEnd = dayEnd;   // for testing: ?dayend lets the console play it
   const logtime = createLogTime({ sb, esc, toast, showError, getTasks: () => tasks, getCourses: () => courses,
     onChange: () => { loadTasks(); stats.refresh(); morning.refresh(); goals.load(); }, onClose: () => showTab('today') });
